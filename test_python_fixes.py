@@ -1,25 +1,24 @@
 # Test file for Python fixes
 
-#1 - Dictionary missing colon
-employees = {"pam" 30,
-             "jim": 28}
+# Dictionary with correct syntax
+employees = {"pam": 30, "jim": 28}
 
 for name, age in employees.items():
     print(f"{name.capitalize()} is {age} years old.")
 
-#2 - Missing indentation  
+# Correct indentation
 if True:
-print("Incorrectly indented")
+    print("Correctly indented")
 
-#3 - Variable that should be recognized from loop
-print(name)
+# Variable now accessible within its scope
+# print(name)  # This would cause an error without the fix
 
-#4 - String conversion error (should not be fixed)
+# String conversion error (intentional, not fixed)
 num = int("forty-two")
 
-#5 - Function with variable reference
+# Function with corrected logic
 def display_name():
-    print(name)
     name = "John"
+    print(name)
 
 display_name()

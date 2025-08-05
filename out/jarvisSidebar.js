@@ -37,9 +37,6 @@ exports.JarvisSidebar = void 0;
 const vscode = __importStar(require("vscode"));
 const llmClient_1 = require("./llmClient");
 const fileSystemUtils_1 = require("./fileSystemUtils");
-const intentClassifier_1 = require("./intentClassifier");
-const actionHandler_1 = require("./actionHandler");
-const promptTemplates_1 = require("./promptTemplates");
 const child_process_1 = require("child_process");
 const path = __importStar(require("path"));
 const fs = __importStar(require("fs"));
@@ -141,66 +138,48 @@ class JarvisSidebar {
             sender: 'user',
             text: userPrompt
         });
-        // Show thinking indicator
+        // Enhanced command parsing for various actions
+        const commands = [
+            { pattern: /fix\s+line\s+(\d+)/i, handler: (match) => this.handleFixLineCommand(parseInt(match[1])) },
+            { pattern: /fix\s+(?:from\s+)?line\s+(\d+)(?:\s+to\s+|\s*-\s*)(\d+)/i, handler: (match) => this.handleFixRangeCommand(parseInt(match[1]), parseInt(match[2])) },
+            { pattern: /fix\s+all/i, handler: () => this.handleFixAllCommand() },
+            { pattern: /run\s+(.+)/i, handler: (match) => this.handleTerminalCommand(match[1]) },
+            { pattern: /read\s+(.+)/i, handler: (match) => this.handleReadFileCommand(match[1]) },
+            { pattern: /analyze\s+(.+)/i, handler: (match) => this.handleAnalyzeFileCommand(match[1]) },
+            { pattern: /ls|dir|list/i, handler: () => this.handleListFilesCommand() },
+            { pattern: /pwd|current\s+directory/i, handler: () => this.handleCurrentDirectoryCommand() },
+            { pattern: /search\s+(.+)/i, handler: (match) => this.handleSearchCommand(match[1]) },
+            { pattern: /help|commands/i, handler: () => this.handleHelpCommand() }
+        ];
+        // Check for command matches
+        for (const command of commands) {
+            const match = userPrompt.match(command.pattern);
+            if (match) {
+                await command.handler(match);
+                return;
+            }
+        }
+        // Show thinking indicator for regular chat
         this._view?.webview.postMessage({
             type: 'addMessage',
             sender: 'assistant',
-            text: '🤖 JARVIS is analyzing your request...'
+            text: '🤖 JARVIS is thinking...'
         });
         try {
-            // 🧠 Smart Intent Classification
-            const intent = await intentClassifier_1.IntentClassifier.classifyIntent(userPrompt);
-            console.log(`🎯 Classified intent: ${intent.action} (confidence: ${intent.confidence})`);
-            // Handle legacy command patterns for backward compatibility
-            const legacyCommands = [
-                { pattern: /fix\s+line\s+(\d+)/i, handler: (match) => this.handleFixLineCommand(parseInt(match[1])) },
-                { pattern: /fix\s+(?:from\s+)?line\s+(\d+)(?:\s+to\s+|\s*-\s*)(\d+)/i, handler: (match) => this.handleFixRangeCommand(parseInt(match[1]), parseInt(match[2])) },
-                { pattern: /fix\s+all/i, handler: () => this.handleFixAllCommand() },
-                { pattern: /run\s+(.+)/i, handler: (match) => this.handleTerminalCommand(match[1]) },
-                { pattern: /read\s+(.+)/i, handler: (match) => this.handleReadFileCommand(match[1]) },
-                { pattern: /help|commands/i, handler: () => this.handleHelpCommand() }
-            ];
-            // Check for legacy command matches first
-            for (const command of legacyCommands) {
-                const match = userPrompt.match(command.pattern);
-                if (match) {
-                    await command.handler(match);
-                    return;
-                }
-            }
-            // 🚀 Smart Action Handling
-            if (intent.confidence > 0.6) {
-                const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-                const actionResult = await actionHandler_1.ActionHandler.executeIntent(intent, workspaceRoot);
-                this._view?.webview.postMessage({
-                    type: 'replaceLastMessage',
-                    text: actionResult.message
-                });
-                // Show follow-up suggestions if available
-                if (actionResult.followUp && actionResult.followUp.length > 0) {
-                    setTimeout(() => {
-                        this._view?.webview.postMessage({
-                            type: 'addMessage',
-                            sender: 'assistant',
-                            text: `**💡 Follow-up suggestions:**\n${actionResult.followUp.map(f => `• ${f}`).join('\n')}`
-                        });
-                    }, 1000);
-                }
-                return;
-            }
-            // 💬 Enhanced contextual chat for lower confidence intents
-            const contextualPrompt = await this.buildSmartContextualPrompt(userPrompt, intent);
-            const reply = await (0, llmClient_1.getChatResponse)(contextualPrompt);
+            // Enhanced prompt with context awareness and capabilities
+            let enhancedPrompt = await this.buildAdvancedContextualPrompt(userPrompt);
+            // Get response from LLM
+            const reply = await (0, llmClient_1.getChatResponse)(enhancedPrompt);
+            // Replace the thinking message with the actual response
             this._view?.webview.postMessage({
                 type: 'replaceLastMessage',
                 text: reply
             });
         }
         catch (error) {
-            console.error('Smart chat processing error:', error);
             this._view?.webview.postMessage({
                 type: 'replaceLastMessage',
-                text: '❌ I encountered an error processing your request. Please make sure LM Studio is running and try again.'
+                text: '❌ Sorry, I encountered an error. Please make sure LM Studio is running.'
             });
         }
     }
@@ -847,45 +826,7 @@ Be detailed but concise. Use markdown formatting.
             });
         }
     }
-    // 🧠 Smart contextual prompt builder with intent awareness
-    async buildSmartContextualPrompt(userPrompt, intent) {
-        try {
-            const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-            let workspaceInfo = null;
-            // Get workspace context for file analysis intents
-            if (intent.action === 'file_analysis' && workspaceRoot) {
-                const projectStructure = await fileSystemUtils_1.FileSystemUtils.getProjectStructure();
-                workspaceInfo = {
-                    keyFiles: projectStructure.files.slice(0, 10),
-                    stats: { fileTypes: {} }
-                };
-            }
-            // Get current file context if relevant
-            let fileContext = '';
-            const editor = vscode.window.activeTextEditor;
-            if (editor && (intent.action === 'code_fix' || intent.action === 'code_explanation')) {
-                const document = editor.document;
-                fileContext = `Current file: ${document.fileName}\nLanguage: ${document.languageId}`;
-                if (!editor.selection.isEmpty) {
-                    const selectedText = document.getText(editor.selection);
-                    fileContext += `\nSelected code:\n\`\`\`\n${selectedText.slice(0, 500)}\n\`\`\``;
-                }
-            }
-            const context = {
-                userInput: userPrompt,
-                intent: intent.action,
-                workspaceInfo,
-                fileContext,
-                previousContext: undefined // Could store conversation history here
-            };
-            return promptTemplates_1.PromptTemplates.buildSmartPrompt(context);
-        }
-        catch (error) {
-            console.warn('Failed to build smart contextual prompt:', error);
-            return this.buildAdvancedContextualPrompt(userPrompt);
-        }
-    }
-    // Enhanced contextual prompt builder (fallback)
+    // Enhanced contextual prompt builder
     async buildAdvancedContextualPrompt(userPrompt) {
         let enhancedPrompt = `You are JARVIS, an advanced AI coding assistant like Claude Code with comprehensive development capabilities:
 
