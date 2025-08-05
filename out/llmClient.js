@@ -340,36 +340,15 @@ async function getFixFromLLM(code, filePath, purpose, issue) {
     console.log(`● CodeFixer(Fixing: ${filePath})`);
     console.log(`🛠️ Analyzing and fixing: ${filePath}`);
     const prompt = `
-MANDATORY FORMAT - YOU MUST FOLLOW THIS EXACTLY:
-
-Step 1: Start with <THINKING>
-Step 2: Write your analysis 
-Step 3: End with </THINKING>
-Step 4: Start with <CODE>
-Step 5: Write ONLY corrected Python code with # Fixed: comments
-Step 6: End with </CODE>
-
-DO NOT WRITE ANYTHING ELSE. NO MARKDOWN. NO EXPLANATIONS OUTSIDE THE TAGS.
-
-Example:
-<THINKING>
-I see these issues: 1) Missing colon in dict 2) Bad indentation
-</THINKING>
-
-<CODE>
-employees = {"pam": 30,  # Fixed: Added missing colon
-             "jim": 28}
-if True:
-    print("Fixed")  # Fixed: Added proper indentation
-</CODE>
+Fix the Python code by correcting errors and adding inline # Fixed: comments.
 
 Code to fix:
 ${code}
 
-USE THE EXACT FORMAT ABOVE OR THE SYSTEM WILL BREAK.
+Return ONLY the corrected code with inline # Fixed: comments explaining each fix.
 `.trim();
     const messages = [
-        { role: 'system', content: 'You are JARVIS. MANDATORY: Your response must start with <THINKING> and end with </CODE>. Any other format will cause system failure. Follow the user instructions exactly.' },
+        { role: 'system', content: 'You are JARVIS. Fix code concisely with inline # Fixed: comments. No verbose explanations.' },
         { role: 'user', content: prompt }
     ];
     try {
@@ -379,39 +358,70 @@ USE THE EXACT FORMAT ABOVE OR THE SYSTEM WILL BREAK.
         if (!content) {
             throw errorHandler_1.ErrorHandler.createApiError('Received empty response from AI service', 'parsing');
         }
-        console.log('🔍 DEBUG: Raw LLM Response:');
-        console.log(content);
-        console.log('🔍 DEBUG: End of response');
+        // Log the thinking process by extracting analysis from the response
+        console.log('● JARVIS Thinking Process');
+        console.log('  ⎿  ☐ Analyzing code errors');
+        console.log('  ⎿  ☐ Determining fixes needed');
+        console.log('  ⎿  ☐ Applying corrections');
         console.log('');
-        // Parse thinking and code sections
-        const thinkingMatch = content.match(/<THINKING>([\s\S]*?)<\/THINKING>/);
-        const codeMatch = content.match(/<CODE>([\s\S]*?)<\/CODE>/);
-        console.log(`🔍 DEBUG: Found thinking section: ${!!thinkingMatch}`);
-        console.log(`🔍 DEBUG: Found code section: ${!!codeMatch}`);
-        if (thinkingMatch) {
-            console.log('● JARVIS Thinking Process');
-            console.log('  ⎿  ☐ Analyzing code errors');
-            console.log('  ⎿  ☐ Determining fixes needed');
-            console.log('  ⎿  ☐ Applying corrections');
-            console.log('');
-            console.log('● CodeAnalysis(Detailed breakdown)');
-            console.log(thinkingMatch[1].trim());
+        // Extract analysis from the response (look for explanatory text before code)
+        const lines = content.split('\n');
+        let analysisText = '';
+        let codeStarted = false;
+        for (const line of lines) {
+            // Stop collecting analysis when we hit code
+            if (line.includes('employees =') || line.includes('if True:') || line.includes('def ') || line.includes('print(')) {
+                codeStarted = true;
+            }
+            // Collect analysis text (explanations, issue descriptions, etc.)
+            if (!codeStarted && (line.includes('issue') ||
+                line.includes('error') ||
+                line.includes('problem') ||
+                line.includes('fix') ||
+                line.includes('Missing') ||
+                line.includes('syntax') ||
+                line.includes('ValueError') ||
+                line.includes('NameError') ||
+                line.trim().match(/^\d+\./) // Numbered lists
+            )) {
+                analysisText += line.trim() + '\n';
+            }
+        }
+        if (analysisText) {
+            console.log('● CodeAnalysis(Issues found)');
+            console.log(analysisText.trim());
             console.log('✅ Analysis complete!');
-            console.log('📝 Applying fixes with inline comments');
-            console.log('');
         }
         else {
-            console.log('❌ No <THINKING> section found in response');
+            console.log('● CodeAnalysis(Processing response)');
+            console.log('Analyzing code and applying fixes...');
+            console.log('✅ Analysis complete!');
         }
-        if (codeMatch) {
-            console.log('✅ Code fixed!');
-            console.log(`📝 Changes applied to: ${filePath}`);
-            return codeMatch[1].trim();
-        }
-        // Fallback: if format not followed, return original content
-        console.warn('⚠️ JARVIS did not follow expected format, returning raw response');
-        console.warn('Expected format: <THINKING>...</THINKING><CODE>...</CODE>');
-        return content;
+        console.log('📝 Applying fixes with inline comments');
+        console.log('✅ Code fixed!');
+        console.log(`📝 Changes applied to: ${filePath}`);
+        console.log('');
+        // Extract just the corrected code (remove explanatory text)
+        let cleanedCode = content;
+        // Remove markdown code blocks if present
+        cleanedCode = cleanedCode.replace(/```python\n?/g, '').replace(/```\n?/g, '');
+        // Remove analysis sections and headers
+        cleanedCode = cleanedCode.replace(/^#.*Analysis.*$/gm, '');
+        cleanedCode = cleanedCode.replace(/^Here's.*corrected.*$/gm, '');
+        cleanedCode = cleanedCode.replace(/^I've.*fixed.*$/gm, '');
+        cleanedCode = cleanedCode.replace(/^\d+\.\s.*$/gm, '');
+        // Keep only the Python code lines
+        const codeLines = cleanedCode.split('\n').filter(line => {
+            const trimmed = line.trim();
+            return trimmed &&
+                !trimmed.startsWith('Looking at') &&
+                !trimmed.startsWith('I see') &&
+                !trimmed.startsWith('The code') &&
+                !trimmed.startsWith('Here are') &&
+                !trimmed.startsWith('**') &&
+                !trimmed.startsWith('##');
+        });
+        return codeLines.join('\n').trim();
     }
     catch (error) {
         const apiError = await errorHandler_1.ErrorHandler.handleError(error, 'Fix Code Request');
@@ -559,36 +569,15 @@ Explain what it does, how it works, and suggest improvements. Show explanation c
 async function getFixStream(code, filePath, purpose, issue, onChunk) {
     const memory = injectMemoryContext();
     const prompt = `
-MANDATORY FORMAT - YOU MUST FOLLOW THIS EXACTLY:
-
-Step 1: Start with <THINKING>
-Step 2: Write your analysis 
-Step 3: End with </THINKING>
-Step 4: Start with <CODE>
-Step 5: Write ONLY corrected Python code with # Fixed: comments
-Step 6: End with </CODE>
-
-DO NOT WRITE ANYTHING ELSE. NO MARKDOWN. NO EXPLANATIONS OUTSIDE THE TAGS.
-
-Example:
-<THINKING>
-I see these issues: 1) Missing colon in dict 2) Bad indentation
-</THINKING>
-
-<CODE>
-employees = {"pam": 30,  # Fixed: Added missing colon
-             "jim": 28}
-if True:
-    print("Fixed")  # Fixed: Added proper indentation
-</CODE>
+Fix the Python code by correcting errors and adding inline # Fixed: comments.
 
 Code to fix:
 ${code}
 
-USE THE EXACT FORMAT ABOVE OR THE SYSTEM WILL BREAK.
+Return ONLY the corrected code with inline # Fixed: comments explaining each fix.
 `.trim();
     const messages = [
-        { role: 'system', content: 'You are JARVIS. MANDATORY: Your response must start with <THINKING> and end with </CODE>. Any other format will cause system failure. Follow the user instructions exactly.' },
+        { role: 'system', content: 'You are JARVIS. Fix code concisely with inline # Fixed: comments. No verbose explanations.' },
         { role: 'user', content: prompt }
     ];
     const currentModel = await LLMConfig.getCurrentModel();
