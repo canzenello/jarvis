@@ -389,28 +389,31 @@ export async function getFixFromLLM(
   console.log(`🛠️ Analyzing and fixing: ${filePath}`);
 
   const prompt = `
-Fix the Python code by correcting the actual errors. Do NOT comment out broken code - FIX IT.
+CRITICAL: Return ONLY the corrected Python code. No analysis, no explanations, no markdown.
 
 Code to fix:
 ${code}
 
-REQUIREMENTS:
-- Fix syntax errors (missing colons, indentation, etc.)
-- Fix undefined variables by defining them
-- Fix invalid conversions 
-- Add inline # Fixed: comments explaining what you changed
-- Return working Python code, not comments
+INSTRUCTIONS:
+1. Fix all syntax errors (missing colons, bad indentation)
+2. Fix undefined variables by defining them  
+3. Fix invalid conversions (like int("forty-two"))
+4. Add brief # Fixed: comments after each fix
+5. START your response with the first line of corrected Python code
+6. Do NOT include any text before the code
+7. Do NOT provide analysis or explanations
 
-Example: If you see "if True: print(x)" fix it to "if True:\n    print(x)  # Fixed: Added proper indentation"
+Your response must begin immediately with Python code like this:
+employees = {"pam": 30,  # Fixed: Added missing colon
 `.trim();
 
   const messages: ChatMessage[] = [
-    { role: 'system' as const, content: 'You are JARVIS. Fix broken Python code by correcting errors, NOT by commenting them out. Add inline # Fixed: comments for changes made.' },
+    { role: 'system' as const, content: 'You are JARVIS. CRITICAL: Your response must START immediately with corrected Python code. No analysis, no explanations, no text before the code. Just corrected Python code with inline # Fixed: comments.' },
     { role: 'user' as const, content: prompt }
   ];
 
   try {
-    const response = await makeApiRequest(messages, { temperature: 0.05, maxTokens: 4000 });
+    const response = await makeApiRequest(messages, { temperature: 0.01, maxTokens: 4000 });
     const json = (await response.json()) as LLMResponse;
     const content = json.choices?.[0]?.message?.content?.trim() || '';
     
@@ -482,16 +485,41 @@ Example: If you see "if True: print(x)" fix it to "if True:\n    print(x)  # Fix
     cleanedCode = cleanedCode.replace(/^I've.*fixed.*$/gm, '');
     cleanedCode = cleanedCode.replace(/^\d+\.\s.*$/gm, '');
     
-    // Keep only the Python code lines
+    // Keep only the Python code lines (more aggressive filtering)
     const codeLines = cleanedCode.split('\n').filter(line => {
       const trimmed = line.trim();
-      return trimmed && 
-             !trimmed.startsWith('Looking at') &&
-             !trimmed.startsWith('I see') &&
-             !trimmed.startsWith('The code') &&
-             !trimmed.startsWith('Here are') &&
-             !trimmed.startsWith('**') &&
-             !trimmed.startsWith('##');
+      
+      // Skip empty lines and common analysis starters
+      if (!trimmed || 
+          trimmed.startsWith('Looking at') ||
+          trimmed.startsWith('I see') ||
+          trimmed.startsWith('The code') ||
+          trimmed.startsWith('Here are') ||
+          trimmed.startsWith('Let me') ||
+          trimmed.startsWith('First') ||
+          trimmed.startsWith('Now') ||
+          trimmed.startsWith('**') ||
+          trimmed.startsWith('##') ||
+          trimmed.startsWith('```') ||
+          trimmed.match(/^\d+\.\s/) ||  // Numbered lists
+          trimmed.includes('will cause') ||
+          trimmed.includes('syntax error') ||
+          trimmed.includes('NameError') ||
+          trimmed.includes('ValueError')) {
+        return false;
+      }
+      
+      // Only keep lines that look like Python code
+      return trimmed.includes('=') ||
+             trimmed.includes('def ') ||
+             trimmed.includes('if ') ||
+             trimmed.includes('for ') ||
+             trimmed.includes('try:') ||
+             trimmed.includes('except') ||
+             trimmed.includes('print(') ||
+             trimmed.startsWith('#') ||
+             trimmed.includes('import ') ||
+             /^\s+/.test(line); // Indented lines (likely part of code blocks)
     });
     
     return codeLines.join('\n').trim();
@@ -675,23 +703,26 @@ export async function getFixStream(
   const memory = injectMemoryContext();
 
   const prompt = `
-Fix the Python code by correcting the actual errors. Do NOT comment out broken code - FIX IT.
+CRITICAL: Return ONLY the corrected Python code. No analysis, no explanations, no markdown.
 
 Code to fix:
 ${code}
 
-REQUIREMENTS:
-- Fix syntax errors (missing colons, indentation, etc.)
-- Fix undefined variables by defining them
-- Fix invalid conversions 
-- Add inline # Fixed: comments explaining what you changed
-- Return working Python code, not comments
+INSTRUCTIONS:
+1. Fix all syntax errors (missing colons, bad indentation)
+2. Fix undefined variables by defining them  
+3. Fix invalid conversions (like int("forty-two"))
+4. Add brief # Fixed: comments after each fix
+5. START your response with the first line of corrected Python code
+6. Do NOT include any text before the code
+7. Do NOT provide analysis or explanations
 
-Example: If you see "if True: print(x)" fix it to "if True:\n    print(x)  # Fixed: Added proper indentation"
+Your response must begin immediately with Python code like this:
+employees = {"pam": 30,  # Fixed: Added missing colon
 `.trim();
 
   const messages: ChatMessage[] = [
-    { role: 'system' as const, content: 'You are JARVIS. Fix broken Python code by correcting errors, NOT by commenting them out. Add inline # Fixed: comments for changes made.' },
+    { role: 'system' as const, content: 'You are JARVIS. CRITICAL: Your response must START immediately with corrected Python code. No analysis, no explanations, no text before the code. Just corrected Python code with inline # Fixed: comments.' },
     { role: 'user' as const, content: prompt }
   ];
 
