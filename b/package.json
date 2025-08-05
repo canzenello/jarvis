@@ -1,0 +1,128 @@
+{
+  "name": "jarvis-ai-assistant",
+  "displayName": "JARVIS AI Assistant",
+  "description": "Your AI Developer Assistant - Think of JARVIS as your 24/7 AI-powered Software Developer",
+  "version": "0.0.1",
+  "publisher": "ian",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "jarvis-ai",
+          "title": "JARVIS AI",
+          "icon": "$(robot)"
+        }
+      ]
+    },
+    "views": {
+      "jarvis-ai": [
+        {
+          "id": "jarvis.chat",
+          "name": "Chat with JARVIS",
+          "type": "webview",
+          "icon": "$(comment-discussion)"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "jarvis.chat",
+        "title": "Chat with JARVIS",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "jarvis.fixCurrentFile",
+        "title": "Fix Current File",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "jarvis.fixCurrentLine",
+        "title": "Fix This Line",
+        "icon": "$(wrench)"
+      },
+      {
+        "command": "jarvis.explainCode",
+        "title": "Explain Selected Code",
+        "icon": "$(question)"
+      },
+      {
+        "command": "jarvis.generateCode",
+        "title": "Generate Code",
+        "icon": "$(add)"
+      },
+      {
+        "command": "jarvis.analyzeProject",
+        "title": "Analyze Project",
+        "icon": "$(search)"
+      },
+      {
+        "command": "jarvis.analyzeCode",
+        "title": "Scan File for Issues",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "jarvis.clearSuggestions",
+        "title": "Clear JARVIS Suggestions",
+        "icon": "$(clear-all)"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "jarvis.explainCode",
+          "when": "editorHasSelection",
+          "group": "jarvis@1"
+        },
+        {
+          "command": "jarvis.fixCurrentLine",
+          "when": "editorTextFocus",
+          "group": "jarvis@2"
+        },
+        {
+          "command": "jarvis.fixCurrentFile",
+          "when": "editorTextFocus",
+          "group": "jarvis@3"
+        },
+        {
+          "command": "jarvis.analyzeCode",
+          "when": "editorTextFocus",
+          "group": "jarvis@4"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "jarvis.analyzeProject",
+          "group": "jarvis"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "jarvis.chat",
+        "key": "ctrl+shift+j",
+        "mac": "cmd+shift+j"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc -watch",
+    "pretest": "npm run build",
+    "test": "node ./out/test/runTest.js"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.0",
+    "@types/node-fetch": "^2.6.13",
+    "@types/vscode": "^1.75.0",
+    "typescript": "^5.8.3"
+  },
+  "dependencies": {
+    "node-fetch": "^2.7.0"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run build:*)",
+      "Bash(npm run lint)",
+      "Bash(chmod:*)",
+      "Bash(setup.bat)",
+      "Bash(npm install)",
+      "Bash(npm link:*)",
+      "Bash(npm unlink:*)",
+      "Bash(node:*)",
+      "Bash(git init:*)"
+    ],
+    "deny": []
+  }
+}

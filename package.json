@@ -1,0 +1,249 @@
+{
+  "name": "jarvis-ai-assistant",
+  "displayName": "JARVIS AI Assistant",
+  "description": "Your AI Developer Assistant - Think of JARVIS as your 24/7 AI-powered Software Developer",
+  "version": "0.0.1",
+  "publisher": "ian",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": ["Other", "Machine Learning", "Snippets"],
+  "keywords": ["ai", "assistant", "code", "analysis", "jarvis", "llm"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./out/extension.js",
+  "icon": "./media/icon.svg",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yourusername/jarvis-ai-assistant"
+  },
+  "contributes": {
+    "configuration": {
+      "title": "JARVIS AI Assistant",
+      "properties": {
+        "jarvis.apiUrl": {
+          "type": "string",
+          "default": "http://localhost:1234/v1/chat/completions",
+          "description": "LM Studio API URL"
+        },
+        "jarvis.model": {
+          "type": "string",
+          "default": "gpt-4",
+          "description": "Fallback model to use when auto-detection fails"
+        },
+        "jarvis.fallbackModel": {
+          "type": "string",
+          "default": "gpt-4",
+          "description": "Fallback model to use when auto-detection fails"
+        },
+        "jarvis.enableInlineCompletions": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable inline code completions"
+        },
+        "jarvis.enableCodeAnalysis": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable automatic code analysis"
+        },
+        "jarvis.apiTimeout": {
+          "type": "number",
+          "default": 30000,
+          "description": "Base API request timeout in milliseconds"
+        },
+        "jarvis.baseTimeout": {
+          "type": "number",
+          "default": 30000,
+          "description": "Base timeout for fast models (milliseconds)"
+        },
+        "jarvis.maxTimeout": {
+          "type": "number",
+          "default": 180000,
+          "description": "Maximum timeout for very slow models (milliseconds)"
+        },
+        "jarvis.maxCacheSize": {
+          "type": "number",
+          "default": 100,
+          "description": "Maximum number of cached AI responses"
+        },
+        "jarvis.cacheExpiryMs": {
+          "type": "number",
+          "default": 900000,
+          "description": "Cache expiry time in milliseconds (15 minutes default)"
+        },
+        "jarvis.enableTelemetry": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable anonymous error telemetry"
+        },
+        "jarvis.securityLevel": {
+          "type": "string",
+          "enum": ["strict", "normal", "permissive"],
+          "default": "normal",
+          "description": "Security level for input validation"
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "jarvis-ai",
+          "title": "JARVIS AI",
+          "icon": "$(robot)"
+        }
+      ]
+    },
+    "views": {
+      "jarvis-ai": [
+        {
+          "id": "jarvis.chat",
+          "name": "Chat with JARVIS",
+          "type": "webview",
+          "icon": "$(comment-discussion)"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "jarvis.chat",
+        "title": "Chat with JARVIS",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "jarvis.fixCurrentFile",
+        "title": "Fix Current File",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "jarvis.explainCode",
+        "title": "Explain Selected Code",
+        "icon": "$(question)"
+      },
+      {
+        "command": "jarvis.generateCode",
+        "title": "Generate Code",
+        "icon": "$(add)"
+      },
+      {
+        "command": "jarvis.analyzeProject",
+        "title": "Analyze Project",
+        "icon": "$(search)"
+      },
+      {
+        "command": "jarvis.analyzeCode",
+        "title": "Analyze Current File",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "jarvis.clearSuggestions",
+        "title": "Clear JARVIS Suggestions",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "jarvis.showCurrentModel",
+        "title": "Show Current Model",
+        "icon": "$(symbol-class)"
+      },
+      {
+        "command": "jarvis.refreshModel",
+        "title": "Refresh Model Detection",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "jarvis.selectModel",
+        "title": "Select Model",
+        "icon": "$(symbol-method)"
+      },
+      {
+        "command": "jarvis.clearCache",
+        "title": "Clear JARVIS Cache",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "jarvis.showCacheStats",
+        "title": "Show Cache Statistics",
+        "icon": "$(graph)"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "jarvis.explainCode",
+          "when": "editorHasSelection",
+          "group": "jarvis"
+        },
+        {
+          "command": "jarvis.fixCurrentFile",
+          "when": "editorTextFocus",
+          "group": "jarvis"
+        },
+        {
+          "command": "jarvis.analyzeCode",
+          "when": "editorTextFocus",
+          "group": "jarvis"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "jarvis.analyzeProject",
+          "group": "jarvis"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "jarvis.chat",
+          "when": "true"
+        },
+        {
+          "command": "jarvis.fixCurrentFile",
+          "when": "editorIsOpen"
+        },
+        {
+          "command": "jarvis.explainCode",
+          "when": "editorHasSelection"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "jarvis.chat",
+        "key": "ctrl+shift+j",
+        "mac": "cmd+shift+j"
+      },
+      {
+        "command": "jarvis.explainCode",
+        "key": "ctrl+shift+e",
+        "mac": "cmd+shift+e",
+        "when": "editorHasSelection"
+      },
+      {
+        "command": "jarvis.analyzeCode",
+        "key": "ctrl+shift+a",
+        "mac": "cmd+shift+a",
+        "when": "editorIsOpen"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pretest": "npm run build && npm run lint",
+    "lint": "eslint src --ext ts",
+    "test": "node ./out/test/runTest.js",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/node-fetch": "^2.6.13", 
+    "@types/vscode": "^1.75.0",
+    "@typescript-eslint/eslint-plugin": "^6.19.0",
+    "@typescript-eslint/parser": "^6.19.0",
+    "@vscode/test-electron": "^2.3.8",
+    "eslint": "^8.56.0",
+    "typescript": "^5.8.3",
+    "@vscode/vsce": "^2.22.0"
+  },
+  "dependencies": {
+    "node-fetch": "^2.7.0"
+  }
+}

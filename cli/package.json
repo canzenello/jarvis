@@ -1,0 +1,32 @@
+{
+  "name": "jarvis-cli",
+  "version": "1.0.0",
+  "description": "JARVIS AI Assistant - Terminal Edition",
+  "main": "jarvis-cli.js",
+  "bin": {
+    "jarvis": "./dist/jarvis-cli.js",
+    "jarvis-cli": "./dist/jarvis-cli.js"
+  },
+  "scripts": {
+    "build": "tsc jarvis-cli.ts --target es2020 --module commonjs --outDir ./dist --strict",
+    "start": "node dist/jarvis-cli.js",
+    "dev": "ts-node jarvis-cli.ts",
+    "install-global": "npm install -g .",
+    "link": "npm link"
+  },
+  "keywords": ["ai", "assistant", "cli", "terminal", "jarvis", "code-analysis"],
+  "author": "JARVIS AI",
+  "license": "MIT",
+  "dependencies": {
+    "node-fetch": "^2.7.0",
+    "@types/node-fetch": "^2.6.11"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "typescript": "^5.3.0",
+    "ts-node": "^10.9.0"
+  },
+  "engines": {
+    "node": ">=16.0.0"
+  }
+}
