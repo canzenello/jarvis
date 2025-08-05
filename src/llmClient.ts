@@ -405,7 +405,7 @@ Example: If you see "if True: print(x)" fix it to "if True:\n    print(x)  # Fix
 `.trim();
 
   const messages: ChatMessage[] = [
-    { role: 'system' as const, content: 'You are JARVIS. Fix code concisely with inline # Fixed: comments. No verbose explanations.' },
+    { role: 'system' as const, content: 'You are JARVIS. Fix broken Python code by correcting errors, NOT by commenting them out. Add inline # Fixed: comments for changes made.' },
     { role: 'user' as const, content: prompt }
   ];
 
@@ -691,7 +691,7 @@ Example: If you see "if True: print(x)" fix it to "if True:\n    print(x)  # Fix
 `.trim();
 
   const messages: ChatMessage[] = [
-    { role: 'system' as const, content: 'You are JARVIS. Fix code concisely with inline # Fixed: comments. No verbose explanations.' },
+    { role: 'system' as const, content: 'You are JARVIS. Fix broken Python code by correcting errors, NOT by commenting them out. Add inline # Fixed: comments for changes made.' },
     { role: 'user' as const, content: prompt }
   ];
 

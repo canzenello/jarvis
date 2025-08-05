@@ -340,15 +340,22 @@ async function getFixFromLLM(code, filePath, purpose, issue) {
     console.log(`● CodeFixer(Fixing: ${filePath})`);
     console.log(`🛠️ Analyzing and fixing: ${filePath}`);
     const prompt = `
-Fix the Python code by correcting errors and adding inline # Fixed: comments.
+Fix the Python code by correcting the actual errors. Do NOT comment out broken code - FIX IT.
 
 Code to fix:
 ${code}
 
-Return ONLY the corrected code with inline # Fixed: comments explaining each fix.
+REQUIREMENTS:
+- Fix syntax errors (missing colons, indentation, etc.)
+- Fix undefined variables by defining them
+- Fix invalid conversions 
+- Add inline # Fixed: comments explaining what you changed
+- Return working Python code, not comments
+
+Example: If you see "if True: print(x)" fix it to "if True:\n    print(x)  # Fixed: Added proper indentation"
 `.trim();
     const messages = [
-        { role: 'system', content: 'You are JARVIS. Fix code concisely with inline # Fixed: comments. No verbose explanations.' },
+        { role: 'system', content: 'You are JARVIS. Fix broken Python code by correcting errors, NOT by commenting them out. Add inline # Fixed: comments for changes made.' },
         { role: 'user', content: prompt }
     ];
     try {
@@ -569,15 +576,22 @@ Explain what it does, how it works, and suggest improvements. Show explanation c
 async function getFixStream(code, filePath, purpose, issue, onChunk) {
     const memory = injectMemoryContext();
     const prompt = `
-Fix the Python code by correcting errors and adding inline # Fixed: comments.
+Fix the Python code by correcting the actual errors. Do NOT comment out broken code - FIX IT.
 
 Code to fix:
 ${code}
 
-Return ONLY the corrected code with inline # Fixed: comments explaining each fix.
+REQUIREMENTS:
+- Fix syntax errors (missing colons, indentation, etc.)
+- Fix undefined variables by defining them
+- Fix invalid conversions 
+- Add inline # Fixed: comments explaining what you changed
+- Return working Python code, not comments
+
+Example: If you see "if True: print(x)" fix it to "if True:\n    print(x)  # Fixed: Added proper indentation"
 `.trim();
     const messages = [
-        { role: 'system', content: 'You are JARVIS. Fix code concisely with inline # Fixed: comments. No verbose explanations.' },
+        { role: 'system', content: 'You are JARVIS. Fix broken Python code by correcting errors, NOT by commenting them out. Add inline # Fixed: comments for changes made.' },
         { role: 'user', content: prompt }
     ];
     const currentModel = await LLMConfig.getCurrentModel();
