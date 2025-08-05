@@ -64,18 +64,15 @@ Analyze the provided project structure and code. Focus on:
 Provide specific insights based on the actual files found, not generic advice.`,
             code_fix: `
 🔧 CODE FIXING TASK:
-Fix code exactly like Claude Code would - preserve original structure with inline fix comments.
+Analyze the provided code and fix any issues. Consider:
+1. Syntax errors and bugs
+2. Logic errors and edge cases
+3. Performance optimizations
+4. Security vulnerabilities
+5. Code style and best practices
+6. Error handling improvements
 
-REQUIREMENTS:
-1. Keep the exact same code structure and formatting 
-2. Fix only actual errors, nothing else
-3. Add inline comments like: # Fixed: Missing colon
-4. Don't rewrite, reorganize, or add explanations
-5. Return ONLY the corrected code with inline # Fixed: comments
-
-Example:
-employees = {"pam": 30,  # Fixed: Added missing colon
-             "jim": 28}`,
+Return working, improved code with explanations for changes.`,
             code_explanation: `
 📚 CODE EXPLANATION TASK:
 Explain the provided code clearly and thoroughly:

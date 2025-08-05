@@ -332,28 +332,28 @@ async function getFixFromLLM(code, filePath, purpose, issue) {
     }
     const memory = await injectMemoryContext();
     const prompt = `
-Fix the code exactly like Claude Code would - preserve the original structure and add inline comments for fixes.
+You are JARVIS, an advanced AI code assistant. The user is editing this file: ${filePath}
 
-File: ${filePath}
+🧠 Assistant Memory:
+${memory}
+
+Purpose: ${purpose}
 Problem: ${issue}
 
-Original code:
+Here is the original code:
 ${code}
 
-STYLE REQUIREMENTS:
-- Keep the exact same code structure and formatting
-- Fix only the actual errors, nothing else
-- Add inline comments like: # Fixed: Missing colon
-- Don't rewrite or reorganize the code
-- Don't add explanations before or after the code
-- Return ONLY the corrected code with inline fix comments
+Please return ONLY the full corrected code with improvements. Include:
+- Bug fixes for the reported issue
+- Code optimization and best practices
+- Proper error handling
+- Clear comments for complex logic
+- Maintain the original functionality while improving it
 
-Example format:
-employees = {"pam": 30,  # Fixed: Added missing colon
-             "jim": 28}
+Return only the corrected code, no explanations or markdown formatting.
 `.trim();
     const messages = [
-        { role: 'system', content: 'You are JARVIS. Fix code exactly like Claude Code - preserve structure, add inline # Fixed: comments only.' },
+        { role: 'system', content: 'You are JARVIS, a helpful AI development assistant specialized in code fixing and optimization.' },
         { role: 'user', content: prompt }
     ];
     try {
@@ -391,7 +391,7 @@ async function getChatResponse(message) {
 
 IMPORTANT: When asked to analyze code and return JSON, respond ONLY with valid JSON. No explanations, no markdown, no extra text. Just the requested JSON format.
 
-IMPORTANT: When fixing code, preserve the exact original structure and add only inline # Fixed: comments. No rewriting, no explanations, just minimal fixes.
+IMPORTANT: When fixing code, provide ONLY the corrected code with brief inline comments using # Fixed: [explanation]. No verbose analysis or explanations.
 
 You provide practical, actionable advice. Be helpful, knowledgeable, and concise but thorough. Use emojis sparingly and professionally. Always consider the user's project context when responding.`;
     const messages = [
@@ -511,27 +511,22 @@ Explain what it does, how it works, and suggest improvements. Show explanation c
 async function getFixStream(code, filePath, purpose, issue, onChunk) {
     const memory = injectMemoryContext();
     const prompt = `
-Fix the code exactly like Claude Code would - preserve the original structure and add inline comments for fixes.
+You are JARVIS, an advanced AI code assistant. File: ${filePath}
 
-File: ${filePath}
+🧠 Memory:
+${memory}
+
+Purpose: ${purpose}
 Issue: ${issue}
 
-Original code:
+Fix this code:
+
 ${code}
 
-STYLE REQUIREMENTS:
-- Keep the exact same code structure and formatting
-- Fix only the actual errors, nothing else
-- Add inline comments like: # Fixed: Missing colon
-- Don't rewrite or reorganize the code
-- Return ONLY the corrected code with inline fix comments
-
-Example format:
-employees = {"pam": 30,  # Fixed: Added missing colon
-             "jim": 28}
+Respond ONLY with the full fixed code (no formatting, no explanation).
 `.trim();
     const messages = [
-        { role: 'system', content: 'You are JARVIS. Fix code exactly like Claude Code - preserve structure, add inline # Fixed: comments only.' },
+        { role: 'system', content: 'You are JARVIS, a helpful AI development assistant.' },
         { role: 'user', content: prompt }
     ];
     const currentModel = await LLMConfig.getCurrentModel();
