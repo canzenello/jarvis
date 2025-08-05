@@ -605,7 +605,6 @@ class JarvisCLI {
     }
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   private async fixCode(filePath: string): Promise<void> {
     try {
       const fullPath = path.resolve(this.config.currentDir, filePath);
@@ -903,6 +902,13 @@ class JarvisCLI {
       
       // Route to appropriate handler based on AI classification
       switch (result.intent) {
+        case 'FIX_FILE':
+          this.logThought('Executing code fix', 'green');
+          const fileToFix = this.extractFileName(input) || input.replace(/^fix\s+(?:file\s+)?/i, '').trim();
+          this.logToolUsage('CodeFixer', `Fixing: ${fileToFix}`);
+          await this.fixCode(fileToFix);
+          break;
+          
         case 'LIST_FILES':
           this.logThought('Executing file listing', 'green');
           this.logToolUsage('DirectoryScanner', this.config.currentDir);
@@ -946,7 +952,7 @@ class JarvisCLI {
           
         case 'ANALYZE_FILE':
           this.logThought('Executing file analysis', 'green');
-          const fileToAnalyze = result.target || input.replace(/^analyze\s+/i, '').trim();
+          const fileToAnalyze = this.extractFileName(input) || input.replace(/^analyze\s+/i, '').trim();
           this.logToolUsage('FileAnalyzer', `Analyzing: ${fileToAnalyze}`);
           await this.analyzeFile(fileToAnalyze);
           break;
@@ -1334,16 +1340,36 @@ COMMIT MESSAGE:`;
     }
   }
 
+  // Helper method to extract filename from user input
+  private extractFileName(input: string): string | null {
+    // Look for common file patterns
+    const filePatterns = [
+      /(?:fix|read|analyze|edit)\s+(?:file\s+)?([^\s]+\.[a-zA-Z]+)/i,
+      /([^\s]+\.py|[^\s]+\.js|[^\s]+\.ts|[^\s]+\.java|[^\s]+\.cpp|[^\s]+\.c|[^\s]+\.h|[^\s]+\.cs|[^\s]+\.php|[^\s]+\.rb|[^\s]+\.go|[^\s]+\.rs|[^\s]+\.json|[^\s]+\.xml|[^\s]+\.html|[^\s]+\.css|[^\s]+\.md)/i
+    ];
+    
+    for (const pattern of filePatterns) {
+      const match = input.match(pattern);
+      if (match) {
+        return match[1] || match[0];
+      }
+    }
+    
+    return null;
+  }
+
   // LLM-powered intent classification
   private async classifyUserIntent(userInput: string): Promise<{intent: string, target?: string}> {
     const classificationPrompt = `JARVIS INTENT CLASSIFIER
 
 USER INPUT: "${userInput}"
 
+IF the user wants to fix/repair code in a file → FIX_FILE
 IF the user wants to understand what files do or what their project is about → ANALYZE_PROJECT
 IF the user just wants to list files without explanation → LIST_FILES  
 IF the user wants to search for text inside files → SEARCH_TEXT
 IF the user wants to read one specific file → READ_FILE
+IF the user wants to analyze a specific file → ANALYZE_FILE
 IF the user wants git status/changes/commits → GIT_STATUS
 IF the user wants to see git changes/diff → GIT_DIFF  
 IF the user wants to commit changes → GIT_COMMIT
@@ -1352,17 +1378,21 @@ IF the user wants help → HELP
 OTHERWISE → CHAT
 
 EXAMPLES:
+"fix file test.py" → FIX_FILE
+"fix test_errors.py" → FIX_FILE
+"repair code in main.js" → FIX_FILE
 "search my files and tell me what they are" → ANALYZE_PROJECT
 "what do these files do" → ANALYZE_PROJECT
 "show me files" → LIST_FILES
 "find TODO" → SEARCH_TEXT
 "read main.py" → READ_FILE
+"analyze main.py" → ANALYZE_FILE
 "git status" → GIT_STATUS
 "show changes" → GIT_DIFF
 "commit changes" → GIT_COMMIT
 "git log" → GIT_LOG
 
-RESPOND WITH ONLY ONE WORD: ANALYZE_PROJECT, LIST_FILES, SEARCH_TEXT, READ_FILE, GIT_STATUS, GIT_DIFF, GIT_COMMIT, GIT_LOG, HELP, or CHAT
+RESPOND WITH ONLY ONE WORD: FIX_FILE, ANALYZE_PROJECT, LIST_FILES, SEARCH_TEXT, READ_FILE, ANALYZE_FILE, GIT_STATUS, GIT_DIFF, GIT_COMMIT, GIT_LOG, HELP, or CHAT
 
 CLASSIFICATION:`;
 
@@ -1372,7 +1402,7 @@ CLASSIFICATION:`;
       
       // Extract the intent from the response (should be a single word)
       const cleanResponse = response.trim().toUpperCase();
-      const intentMatch = cleanResponse.match(/ANALYZE_PROJECT|LIST_FILES|SEARCH_TEXT|READ_FILE|GIT_STATUS|GIT_DIFF|GIT_COMMIT|GIT_LOG|HELP|CHAT/);
+      const intentMatch = cleanResponse.match(/FIX_FILE|ANALYZE_PROJECT|LIST_FILES|SEARCH_TEXT|READ_FILE|ANALYZE_FILE|GIT_STATUS|GIT_DIFF|GIT_COMMIT|GIT_LOG|HELP|CHAT/);
       
       let result;
       if (intentMatch) {
@@ -1408,7 +1438,7 @@ CLASSIFICATION:`;
       }
       
       // Validate the response
-      const validIntents = ['LIST_FILES', 'ANALYZE_PROJECT', 'SEARCH_TEXT', 'READ_FILE', 'GIT_STATUS', 'GIT_DIFF', 'GIT_COMMIT', 'GIT_LOG', 'CHAT', 'HELP'];
+      const validIntents = ['FIX_FILE', 'LIST_FILES', 'ANALYZE_PROJECT', 'SEARCH_TEXT', 'READ_FILE', 'ANALYZE_FILE', 'GIT_STATUS', 'GIT_DIFF', 'GIT_COMMIT', 'GIT_LOG', 'CHAT', 'HELP'];
       if (validIntents.includes(result.intent)) {
         console.log(`[DEBUG] Valid intent classified: ${result.intent}`);
         return result;
