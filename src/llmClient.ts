@@ -379,32 +379,52 @@ export async function getFixFromLLM(
 
   const memory = await injectMemoryContext();
 
-  const prompt = `
-Analyze and fix the Python code. Structure your response exactly like this:
+  // Log CLI-style progress
+  console.log('● JARVIS Thinking Process');
+  console.log('  ⎿  ☐ Analyzing user request intent');
+  console.log('  ⎿  ☐ Determining appropriate action');
+  console.log('  ⎿  ☐ Executing task');
+  console.log('');
+  console.log(`● CodeFixer(Fixing: ${filePath})`);
+  console.log(`🛠️ Analyzing and fixing: ${filePath}`);
 
+  const prompt = `
+MANDATORY FORMAT - YOU MUST FOLLOW THIS EXACTLY:
+
+Step 1: Start with <THINKING>
+Step 2: Write your analysis 
+Step 3: End with </THINKING>
+Step 4: Start with <CODE>
+Step 5: Write ONLY corrected Python code with # Fixed: comments
+Step 6: End with </CODE>
+
+DO NOT WRITE ANYTHING ELSE. NO MARKDOWN. NO EXPLANATIONS OUTSIDE THE TAGS.
+
+Example:
 <THINKING>
-Your detailed analysis of what's wrong and how to fix it goes here.
-Explain each issue you find and your reasoning for the fixes.
+I see these issues: 1) Missing colon in dict 2) Bad indentation
 </THINKING>
 
 <CODE>
-The corrected Python code with inline # Fixed: comments goes here.
-Do not use markdown code blocks, just raw Python code.
+employees = {"pam": 30,  # Fixed: Added missing colon
+             "jim": 28}
+if True:
+    print("Fixed")  # Fixed: Added proper indentation
 </CODE>
 
 Code to fix:
 ${code}
 
-Follow the format exactly - thinking section first, then code section.
+USE THE EXACT FORMAT ABOVE OR THE SYSTEM WILL BREAK.
 `.trim();
 
   const messages: ChatMessage[] = [
-    { role: 'system' as const, content: 'You are JARVIS. For code fixing: Structure your response with <THINKING> section for analysis and <CODE> section for corrected code with inline # Fixed: comments.' },
+    { role: 'system' as const, content: 'You are JARVIS. MANDATORY: Your response must start with <THINKING> and end with </CODE>. Any other format will cause system failure. Follow the user instructions exactly.' },
     { role: 'user' as const, content: prompt }
   ];
 
   try {
-    const response = await makeApiRequest(messages, { temperature: 0.1, maxTokens: 4000 });
+    const response = await makeApiRequest(messages, { temperature: 0.05, maxTokens: 4000 });
     const json = (await response.json()) as LLMResponse;
     const content = json.choices?.[0]?.message?.content?.trim() || '';
     
@@ -415,22 +435,42 @@ Follow the format exactly - thinking section first, then code section.
       );
     }
     
+    console.log('🔍 DEBUG: Raw LLM Response:');
+    console.log(content);
+    console.log('🔍 DEBUG: End of response');
+    console.log('');
+    
     // Parse thinking and code sections
     const thinkingMatch = content.match(/<THINKING>([\s\S]*?)<\/THINKING>/);
     const codeMatch = content.match(/<CODE>([\s\S]*?)<\/CODE>/);
     
+    console.log(`🔍 DEBUG: Found thinking section: ${!!thinkingMatch}`);
+    console.log(`🔍 DEBUG: Found code section: ${!!codeMatch}`);
+    
     if (thinkingMatch) {
-      console.log('🧠 JARVIS Thinking Process:');
+      console.log('● JARVIS Thinking Process');
+      console.log('  ⎿  ☐ Analyzing code errors');
+      console.log('  ⎿  ☐ Determining fixes needed');
+      console.log('  ⎿  ☐ Applying corrections');
+      console.log('');
+      console.log('● CodeAnalysis(Detailed breakdown)');
       console.log(thinkingMatch[1].trim());
-      console.log(''); // Empty line for readability
+      console.log('✅ Analysis complete!');
+      console.log('📝 Applying fixes with inline comments');
+      console.log('');
+    } else {
+      console.log('❌ No <THINKING> section found in response');
     }
     
     if (codeMatch) {
+      console.log('✅ Code fixed!');
+      console.log(`📝 Changes applied to: ${filePath}`);
       return codeMatch[1].trim();
     }
     
     // Fallback: if format not followed, return original content
     console.warn('⚠️ JARVIS did not follow expected format, returning raw response');
+    console.warn('Expected format: <THINKING>...</THINKING><CODE>...</CODE>');
     return content;
   } catch (error) {
     const apiError = await ErrorHandler.handleError(error, 'Fix Code Request');
@@ -612,26 +652,37 @@ export async function getFixStream(
   const memory = injectMemoryContext();
 
   const prompt = `
-Analyze and fix the Python code. Structure your response exactly like this:
+MANDATORY FORMAT - YOU MUST FOLLOW THIS EXACTLY:
 
+Step 1: Start with <THINKING>
+Step 2: Write your analysis 
+Step 3: End with </THINKING>
+Step 4: Start with <CODE>
+Step 5: Write ONLY corrected Python code with # Fixed: comments
+Step 6: End with </CODE>
+
+DO NOT WRITE ANYTHING ELSE. NO MARKDOWN. NO EXPLANATIONS OUTSIDE THE TAGS.
+
+Example:
 <THINKING>
-Your detailed analysis of what's wrong and how to fix it goes here.
-Explain each issue you find and your reasoning for the fixes.
+I see these issues: 1) Missing colon in dict 2) Bad indentation
 </THINKING>
 
 <CODE>
-The corrected Python code with inline # Fixed: comments goes here.
-Do not use markdown code blocks, just raw Python code.
+employees = {"pam": 30,  # Fixed: Added missing colon
+             "jim": 28}
+if True:
+    print("Fixed")  # Fixed: Added proper indentation
 </CODE>
 
 Code to fix:
 ${code}
 
-Follow the format exactly - thinking section first, then code section.
+USE THE EXACT FORMAT ABOVE OR THE SYSTEM WILL BREAK.
 `.trim();
 
   const messages: ChatMessage[] = [
-    { role: 'system' as const, content: 'You are JARVIS. For code fixing: Structure your response with <THINKING> section for analysis and <CODE> section for corrected code with inline # Fixed: comments.' },
+    { role: 'system' as const, content: 'You are JARVIS. MANDATORY: Your response must start with <THINKING> and end with </CODE>. Any other format will cause system failure. Follow the user instructions exactly.' },
     { role: 'user' as const, content: prompt }
   ];
 
@@ -678,9 +729,16 @@ Follow the format exactly - thinking section first, then code section.
                 if (!thinkingLogged && fullResponse.includes('</THINKING>')) {
                   const thinkingMatch = fullResponse.match(/<THINKING>([\s\S]*?)<\/THINKING>/);
                   if (thinkingMatch) {
-                    console.log('🧠 JARVIS Thinking Process:');
+                    console.log('● JARVIS Thinking Process');
+                    console.log('  ⎿  ☐ Analyzing code errors');
+                    console.log('  ⎿  ☐ Determining fixes needed');
+                    console.log('  ⎿  ☐ Applying corrections');
+                    console.log('');
+                    console.log('● CodeAnalysis(Detailed breakdown)');
                     console.log(thinkingMatch[1].trim());
-                    console.log(''); // Empty line for readability
+                    console.log('✅ Analysis complete!');
+                    console.log('📝 Streaming corrected code...');
+                    console.log('');
                     thinkingLogged = true;
                   }
                 }
