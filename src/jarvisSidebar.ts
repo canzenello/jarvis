@@ -2,6 +2,9 @@ import * as vscode from 'vscode';
 import { getChatResponse } from './llmClient';
 import { FileSystemUtils } from './fileSystemUtils';
 import { CodeSuggestionsProvider, CodeIssue } from './codeSuggestionsProvider';
+import { IntentClassifier } from './intentClassifier';
+import { ActionHandler } from './actionHandler';
+import { PromptTemplates } from './promptTemplates';
 import { exec, spawn } from 'child_process';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -129,52 +132,75 @@ export class JarvisSidebar implements vscode.WebviewViewProvider {
       text: userPrompt 
     });
 
-    // Enhanced command parsing for various actions
-    const commands = [
-      { pattern: /fix\s+line\s+(\d+)/i, handler: (match: RegExpMatchArray) => this.handleFixLineCommand(parseInt(match[1])) },
-      { pattern: /fix\s+(?:from\s+)?line\s+(\d+)(?:\s+to\s+|\s*-\s*)(\d+)/i, handler: (match: RegExpMatchArray) => this.handleFixRangeCommand(parseInt(match[1]), parseInt(match[2])) },
-      { pattern: /fix\s+all/i, handler: () => this.handleFixAllCommand() },
-      { pattern: /run\s+(.+)/i, handler: (match: RegExpMatchArray) => this.handleTerminalCommand(match[1]) },
-      { pattern: /read\s+(.+)/i, handler: (match: RegExpMatchArray) => this.handleReadFileCommand(match[1]) },
-      { pattern: /analyze\s+(.+)/i, handler: (match: RegExpMatchArray) => this.handleAnalyzeFileCommand(match[1]) },
-      { pattern: /ls|dir|list/i, handler: () => this.handleListFilesCommand() },
-      { pattern: /pwd|current\s+directory/i, handler: () => this.handleCurrentDirectoryCommand() },
-      { pattern: /search\s+(.+)/i, handler: (match: RegExpMatchArray) => this.handleSearchCommand(match[1]) },
-      { pattern: /help|commands/i, handler: () => this.handleHelpCommand() }
-    ];
-
-    // Check for command matches
-    for (const command of commands) {
-      const match = userPrompt.match(command.pattern);
-      if (match) {
-        await command.handler(match);
-        return;
-      }
-    }
-
-    // Show thinking indicator for regular chat
+    // Show thinking indicator
     this._view?.webview.postMessage({ 
       type: 'addMessage', 
       sender: 'assistant', 
-      text: '🤖 JARVIS is thinking...' 
+      text: '🤖 JARVIS is analyzing your request...' 
     });
 
     try {
-      // Enhanced prompt with context awareness and capabilities
-      let enhancedPrompt = await this.buildAdvancedContextualPrompt(userPrompt);
+      // 🧠 Smart Intent Classification
+      const intent = await IntentClassifier.classifyIntent(userPrompt);
+      console.log(`🎯 Classified intent: ${intent.action} (confidence: ${intent.confidence})`);
+
+      // Handle legacy command patterns for backward compatibility
+      const legacyCommands = [
+        { pattern: /fix\s+line\s+(\d+)/i, handler: (match: RegExpMatchArray) => this.handleFixLineCommand(parseInt(match[1])) },
+        { pattern: /fix\s+(?:from\s+)?line\s+(\d+)(?:\s+to\s+|\s*-\s*)(\d+)/i, handler: (match: RegExpMatchArray) => this.handleFixRangeCommand(parseInt(match[1]), parseInt(match[2])) },
+        { pattern: /fix\s+all/i, handler: () => this.handleFixAllCommand() },
+        { pattern: /run\s+(.+)/i, handler: (match: RegExpMatchArray) => this.handleTerminalCommand(match[1]) },
+        { pattern: /read\s+(.+)/i, handler: (match: RegExpMatchArray) => this.handleReadFileCommand(match[1]) },
+        { pattern: /help|commands/i, handler: () => this.handleHelpCommand() }
+      ];
+
+      // Check for legacy command matches first
+      for (const command of legacyCommands) {
+        const match = userPrompt.match(command.pattern);
+        if (match) {
+          await command.handler(match);
+          return;
+        }
+      }
+
+      // 🚀 Smart Action Handling
+      if (intent.confidence > 0.6) {
+        const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+        const actionResult = await ActionHandler.executeIntent(intent, workspaceRoot);
+        
+        this._view?.webview.postMessage({ 
+          type: 'replaceLastMessage', 
+          text: actionResult.message 
+        });
+
+        // Show follow-up suggestions if available
+        if (actionResult.followUp && actionResult.followUp.length > 0) {
+          setTimeout(() => {
+            this._view?.webview.postMessage({ 
+              type: 'addMessage', 
+              sender: 'assistant', 
+              text: `**💡 Follow-up suggestions:**\n${actionResult.followUp!.map(f => `• ${f}`).join('\n')}` 
+            });
+          }, 1000);
+        }
+        
+        return;
+      }
+
+      // 💬 Enhanced contextual chat for lower confidence intents
+      const contextualPrompt = await this.buildSmartContextualPrompt(userPrompt, intent);
+      const reply = await getChatResponse(contextualPrompt);
       
-      // Get response from LLM
-      const reply = await getChatResponse(enhancedPrompt);
-      
-      // Replace the thinking message with the actual response
       this._view?.webview.postMessage({ 
         type: 'replaceLastMessage', 
         text: reply 
       });
+
     } catch (error) {
+      console.error('Smart chat processing error:', error);
       this._view?.webview.postMessage({ 
         type: 'replaceLastMessage', 
-        text: '❌ Sorry, I encountered an error. Please make sure LM Studio is running.' 
+        text: '❌ I encountered an error processing your request. Please make sure LM Studio is running and try again.' 
       });
     }
   }
@@ -895,7 +921,50 @@ Be detailed but concise. Use markdown formatting.
     }
   }
 
-  // Enhanced contextual prompt builder
+  // 🧠 Smart contextual prompt builder with intent awareness
+  private async buildSmartContextualPrompt(userPrompt: string, intent: any): Promise<string> {
+    try {
+      const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      let workspaceInfo = null;
+      
+      // Get workspace context for file analysis intents
+      if (intent.action === 'file_analysis' && workspaceRoot) {
+        const projectStructure = await FileSystemUtils.getProjectStructure();
+        workspaceInfo = {
+          keyFiles: projectStructure.files.slice(0, 10),
+          stats: { fileTypes: {} }
+        };
+      }
+
+      // Get current file context if relevant
+      let fileContext = '';
+      const editor = vscode.window.activeTextEditor;
+      if (editor && (intent.action === 'code_fix' || intent.action === 'code_explanation')) {
+        const document = editor.document;
+        fileContext = `Current file: ${document.fileName}\nLanguage: ${document.languageId}`;
+        
+        if (!editor.selection.isEmpty) {
+          const selectedText = document.getText(editor.selection);
+          fileContext += `\nSelected code:\n\`\`\`\n${selectedText.slice(0, 500)}\n\`\`\``;
+        }
+      }
+
+      const context = {
+        userInput: userPrompt,
+        intent: intent.action,
+        workspaceInfo,
+        fileContext,
+        previousContext: undefined // Could store conversation history here
+      };
+
+      return PromptTemplates.buildSmartPrompt(context);
+    } catch (error) {
+      console.warn('Failed to build smart contextual prompt:', error);
+      return this.buildAdvancedContextualPrompt(userPrompt);
+    }
+  }
+
+  // Enhanced contextual prompt builder (fallback)
   private async buildAdvancedContextualPrompt(userPrompt: string): Promise<string> {
     let enhancedPrompt = `You are JARVIS, an advanced AI coding assistant like Claude Code with comprehensive development capabilities:
 
@@ -1249,28 +1318,7 @@ Current Context:
             // Show enhanced empty state
             const emptyState = document.createElement('div');
             emptyState.className = 'empty-state';
-            emptyState.innerHTML = `
-                <h3>👋 Welcome back!</h3>
-                <p>I'm JARVIS, your AI development assistant like Claude Code. I can help with:</p>
-                <div style="text-align: left; display: inline-block; background: rgba(255,255,255,0.05); padding: 12px; border-radius: 6px; margin: 12px 0;">
-                    <strong>🛠️ File Operations:</strong><br>
-                    • "create new-file.ts" - Create files with templates<br>
-                    • "read package.json" - View file contents<br>
-                    • "edit src/main.ts" - Open files for editing<br><br>
-                    
-                    <strong>🔍 Analysis:</strong><br>
-                    • "analyze project" - Understand your codebase<br>
-                    • "search TODO" - Find text across files<br><br>
-                    
-                    <strong>🔄 Git Integration:</strong><br>
-                    • "git status" - Check repository state<br>
-                    • "git diff" - See your changes<br>
-                    • "git commit" - Commit with AI messages<br><br>
-                    
-                    <strong>💬 And much more...</strong><br>
-                    Just chat naturally - I understand context!
-                </div>
-            `;
+            emptyState.innerHTML = '<h3>Welcome back!</h3><p>I am JARVIS, your AI development assistant. Try "scan all files" or "analyze project".</p>';
             messages.appendChild(emptyState);
         }
         
