@@ -80,15 +80,19 @@ Provide specific insights based on the actual files found, not generic advice.`,
 
       code_fix: `
 🔧 CODE FIXING TASK:
-Analyze the provided code and fix any issues. Consider:
-1. Syntax errors and bugs
-2. Logic errors and edge cases
-3. Performance optimizations
-4. Security vulnerabilities
-5. Code style and best practices
-6. Error handling improvements
+Fix only the actual errors in the code. Keep the original structure intact.
 
-Return working, improved code with explanations for changes.`,
+CRITICAL REQUIREMENTS:
+1. Return ONLY the corrected code with inline # Fixed: comments
+2. Do NOT provide analysis, explanations, or markdown
+3. Do NOT add extra features or improvements  
+4. Fix ONLY syntax/runtime errors
+5. Keep exact same structure and formatting
+6. Add brief # Fixed: comments after each correction
+
+Example:
+employees = {"pam": 30,  # Fixed: Added missing colon
+             "jim": 28}`,
 
       code_explanation: `
 📚 CODE EXPLANATION TASK:

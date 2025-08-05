@@ -380,29 +380,26 @@ export async function getFixFromLLM(
   const memory = await injectMemoryContext();
 
   const prompt = `
-You are JARVIS, an advanced AI code assistant. The user is editing this file: ${filePath}
+Fix the Python code by correcting only the actual errors. Keep the original structure intact.
 
-🧠 Assistant Memory:
-${memory}
-
-Purpose: ${purpose}
-Problem: ${issue}
-
-Here is the original code:
+Code to fix:
 ${code}
 
-Please return ONLY the full corrected code with improvements. Include:
-- Bug fixes for the reported issue
-- Code optimization and best practices
-- Proper error handling
-- Clear comments for complex logic
-- Maintain the original functionality while improving it
+CRITICAL INSTRUCTIONS:
+- Return ONLY the corrected code with inline # Fixed: comments
+- Do NOT provide any analysis, explanations, or markdown
+- Do NOT add extra features or improvements  
+- Fix ONLY the syntax/runtime errors
+- Keep the exact same structure and formatting
+- Add brief # Fixed: comments after each correction
 
-Return only the corrected code, no explanations or markdown formatting.
+Example format:
+employees = {"pam": 30,  # Fixed: Added missing colon
+             "jim": 28}
 `.trim();
 
   const messages: ChatMessage[] = [
-    { role: 'system' as const, content: 'You are JARVIS, a helpful AI development assistant specialized in code fixing and optimization.' },
+    { role: 'system' as const, content: 'You are JARVIS. When fixing code, return ONLY the corrected code with inline # Fixed: comments. No analysis, no explanations, no markdown.' },
     { role: 'user' as const, content: prompt }
   ];
 
@@ -451,7 +448,7 @@ export async function getChatResponse(message: string): Promise<string> {
 
 IMPORTANT: When asked to analyze code and return JSON, respond ONLY with valid JSON. No explanations, no markdown, no extra text. Just the requested JSON format.
 
-IMPORTANT: When fixing code, provide ONLY the corrected code with brief inline comments using # Fixed: [explanation]. No verbose analysis or explanations.
+IMPORTANT: When fixing code, return ONLY the corrected code with inline # Fixed: comments. NO analysis, NO explanations, NO markdown. Just corrected code with inline comments.
 
 You provide practical, actionable advice. Be helpful, knowledgeable, and concise but thorough. Use emojis sparingly and professionally. Always consider the user's project context when responding.`;
 
@@ -599,23 +596,26 @@ export async function getFixStream(
   const memory = injectMemoryContext();
 
   const prompt = `
-You are JARVIS, an advanced AI code assistant. File: ${filePath}
+Fix the Python code by correcting only the actual errors. Keep the original structure intact.
 
-🧠 Memory:
-${memory}
-
-Purpose: ${purpose}
-Issue: ${issue}
-
-Fix this code:
-
+Code to fix:
 ${code}
 
-Respond ONLY with the full fixed code (no formatting, no explanation).
+CRITICAL INSTRUCTIONS:
+- Return ONLY the corrected code with inline # Fixed: comments
+- Do NOT provide any analysis, explanations, or markdown
+- Do NOT add extra features or improvements  
+- Fix ONLY the syntax/runtime errors
+- Keep the exact same structure and formatting
+- Add brief # Fixed: comments after each correction
+
+Example format:
+employees = {"pam": 30,  # Fixed: Added missing colon
+             "jim": 28}
 `.trim();
 
   const messages: ChatMessage[] = [
-    { role: 'system' as const, content: 'You are JARVIS, a helpful AI development assistant.' },
+    { role: 'system' as const, content: 'You are JARVIS. When fixing code, return ONLY the corrected code with inline # Fixed: comments. No analysis, no explanations, no markdown.' },
     { role: 'user' as const, content: prompt }
   ];
 
