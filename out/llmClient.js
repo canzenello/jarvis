@@ -332,29 +332,27 @@ async function getFixFromLLM(code, filePath, purpose, issue) {
     }
     const memory = await injectMemoryContext();
     const prompt = `
-Fix the Python code by correcting only the actual errors. Keep the original structure intact.
+You must return ONLY the corrected Python code with inline comments. No analysis, no explanations, no markdown sections.
 
 Code to fix:
 ${code}
 
-CRITICAL INSTRUCTIONS:
-- Return ONLY the corrected code with inline # Fixed: comments
-- Do NOT provide any analysis, explanations, or markdown
-- Do NOT add extra features or improvements  
-- Fix ONLY the syntax/runtime errors
-- Keep the exact same structure and formatting
-- Add brief # Fixed: comments after each correction
+INSTRUCTIONS:
+- Start your response immediately with the corrected code
+- Add # Fixed: comments inline where you make changes
+- Do not include any text before or after the code
+- Do not explain what you're doing
+- Do not use markdown code blocks
+- Just return the raw corrected Python code with inline # Fixed: comments
 
-Example format:
-employees = {"pam": 30,  # Fixed: Added missing colon
-             "jim": 28}
+START YOUR RESPONSE WITH THE CORRECTED CODE NOW:
 `.trim();
     const messages = [
-        { role: 'system', content: 'You are JARVIS. When fixing code, return ONLY the corrected code with inline # Fixed: comments. No analysis, no explanations, no markdown.' },
+        { role: 'system', content: 'You are JARVIS. For code fixing: START your response immediately with corrected code. Add inline # Fixed: comments. NO analysis sections, NO explanations, NO markdown blocks.' },
         { role: 'user', content: prompt }
     ];
     try {
-        const response = await makeApiRequest(messages, { temperature: 0.4, maxTokens: 4000 });
+        const response = await makeApiRequest(messages, { temperature: 0.1, maxTokens: 4000 });
         const json = (await response.json());
         const content = json.choices?.[0]?.message?.content?.trim() || '';
         if (!content) {
@@ -508,32 +506,30 @@ Explain what it does, how it works, and suggest improvements. Show explanation c
 async function getFixStream(code, filePath, purpose, issue, onChunk) {
     const memory = injectMemoryContext();
     const prompt = `
-Fix the Python code by correcting only the actual errors. Keep the original structure intact.
+You must return ONLY the corrected Python code with inline comments. No analysis, no explanations, no markdown sections.
 
 Code to fix:
 ${code}
 
-CRITICAL INSTRUCTIONS:
-- Return ONLY the corrected code with inline # Fixed: comments
-- Do NOT provide any analysis, explanations, or markdown
-- Do NOT add extra features or improvements  
-- Fix ONLY the syntax/runtime errors
-- Keep the exact same structure and formatting
-- Add brief # Fixed: comments after each correction
+INSTRUCTIONS:
+- Start your response immediately with the corrected code
+- Add # Fixed: comments inline where you make changes
+- Do not include any text before or after the code
+- Do not explain what you're doing
+- Do not use markdown code blocks
+- Just return the raw corrected Python code with inline # Fixed: comments
 
-Example format:
-employees = {"pam": 30,  # Fixed: Added missing colon
-             "jim": 28}
+START YOUR RESPONSE WITH THE CORRECTED CODE NOW:
 `.trim();
     const messages = [
-        { role: 'system', content: 'You are JARVIS. When fixing code, return ONLY the corrected code with inline # Fixed: comments. No analysis, no explanations, no markdown.' },
+        { role: 'system', content: 'You are JARVIS. For code fixing: START your response immediately with corrected code. Add inline # Fixed: comments. NO analysis sections, NO explanations, NO markdown blocks.' },
         { role: 'user', content: prompt }
     ];
     const currentModel = await LLMConfig.getCurrentModel();
     const streamTimeout = LLMConfig.calculateDynamicTimeout(currentModel, 800); // Expect substantial code output
     try {
         const response = await makeApiRequest(messages, {
-            temperature: 0.4,
+            temperature: 0.1,
             stream: true,
             timeoutMs: streamTimeout
         });
