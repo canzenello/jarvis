@@ -3,7 +3,7 @@
 import * as readline from 'readline';
 import * as fs from 'fs';
 import * as path from 'path';
-import { exec, spawn } from 'child_process';
+import { exec } from 'child_process';
 import { promisify } from 'util';
 import fetch from 'node-fetch';
 
@@ -98,6 +98,7 @@ class JarvisCLI {
     console.log(`${colorCode}${message}${resetCode}`);
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   private async streamText(text: string, color?: keyof typeof colors, delayMs: number = 25): Promise<void> {
     const colorCode = color ? colors[color] : '';
     const resetCode = color ? colors.reset : '';
@@ -147,6 +148,7 @@ class JarvisCLI {
   }
 
   // Todo management for visual display
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   private currentTodos: Array<{id: string, text: string, completed: boolean}> = [];
 
   private updateTodos(todos: Array<{text: string, completed: boolean}>): void {
@@ -157,6 +159,7 @@ class JarvisCLI {
     this.log(''); // Empty line for spacing
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   private showThinkingProcess(steps: string[]): void {
     this.logThought('JARVIS Thinking Process', 'magenta');
     steps.forEach(step => {
@@ -602,6 +605,7 @@ class JarvisCLI {
     }
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   private async fixCode(filePath: string): Promise<void> {
     try {
       const fullPath = path.resolve(this.config.currentDir, filePath);
@@ -665,6 +669,7 @@ class JarvisCLI {
     }
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   private async showDirectoryTree(): Promise<void> {
     try {
       this.log('🌳 Directory Tree:', 'blue');

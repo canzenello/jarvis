@@ -1,12 +1,48 @@
 #!/usr/bin/env node
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
-const readline = require("readline");
-const fs = require("fs");
-const path = require("path");
+const readline = __importStar(require("readline"));
+const fs = __importStar(require("fs"));
+const path = __importStar(require("path"));
 const child_process_1 = require("child_process");
 const util_1 = require("util");
-const node_fetch_1 = require("node-fetch");
+const node_fetch_1 = __importDefault(require("node-fetch"));
 const execAsync = (0, util_1.promisify)(child_process_1.exec);
 // Color utilities for terminal output
 const colors = {
@@ -27,11 +63,12 @@ class JarvisCLI {
     constructor() {
         this.conversationHistory = [];
         // Todo management for visual display
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
         this.currentTodos = [];
         this.config = {
             apiUrl: 'http://localhost:1234/v1/chat/completions',
             model: 'gpt-4',
-            timeout: 30000,
+            timeout: 120000, // 2 minutes for slower models
             currentDir: process.cwd()
         };
         this.rl = readline.createInterface({
@@ -70,6 +107,7 @@ class JarvisCLI {
         this.log('');
         this.log('Welcome to JARVIS CLI! Your AI-powered terminal assistant.', 'green');
         this.log('Type "help" to see available commands or just chat with me!', 'yellow');
+        this.log('💡 Configured for slower models - responses may take a moment', 'dim');
         this.log('');
         this.rl.prompt();
     }
@@ -78,6 +116,7 @@ class JarvisCLI {
         const resetCode = color ? colors.reset : '';
         console.log(`${colorCode}${message}${resetCode}`);
     }
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     async streamText(text, color, delayMs = 25) {
         const colorCode = color ? colors[color] : '';
         const resetCode = color ? colors.reset : '';
@@ -125,6 +164,7 @@ class JarvisCLI {
         });
         this.log(''); // Empty line for spacing
     }
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     showThinkingProcess(steps) {
         this.logThought('JARVIS Thinking Process', 'magenta');
         steps.forEach(step => {
@@ -178,7 +218,7 @@ class JarvisCLI {
         await this.handleChat(input);
     }
     showHelp() {
-        this.log('\n🤖 JARVIS CLI - Available Commands (Windows Edition):', 'bright');
+        this.log('\n🤖 JARVIS CLI - Available Commands (Optimized for Slower Models):', 'bright');
         this.log('');
         this.log('📁 File & Directory Operations:', 'yellow');
         this.log('  pwd                    - Show current directory');
@@ -523,6 +563,7 @@ class JarvisCLI {
             }
         }
     }
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     async fixCode(filePath) {
         try {
             const fullPath = path.resolve(this.config.currentDir, filePath);
@@ -578,6 +619,7 @@ class JarvisCLI {
             this.log('For now, you can modify the config in the code directly.', 'dim');
         }
     }
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     async showDirectoryTree() {
         try {
             this.log('🌳 Directory Tree:', 'blue');
@@ -849,7 +891,8 @@ class JarvisCLI {
                     // Build contextual prompt
                     const contextPrompt = this.buildContextualPrompt(input);
                     this.logToolUsage('LLMChat', 'Processing user query with AI model');
-                    this.logToolOutput('Generating contextual response...');
+                    this.logToolOutput('Connecting to language model...');
+                    this.logToolOutput('⏳ This may take a moment with slower models...');
                     this.logThought('JARVIS Response', 'green');
                     process.stdout.write('  ⎿  ');
                     let fullResponse = '';
@@ -993,8 +1036,8 @@ Provide a helpful response. If they need file information and I haven't already 
                     if (!isLastWord) {
                         onChunk(' ');
                     }
-                    // Small delay between words for realistic typing effect
-                    await new Promise(resolve => setTimeout(resolve, 50 + Math.random() * 100));
+                    // Slower delay to match slower model response time
+                    await new Promise(resolve => setTimeout(resolve, 80 + Math.random() * 120));
                 }
             }
             return fullResponse;
@@ -1254,3 +1297,4 @@ CLASSIFICATION:`;
 // Start JARVIS CLI
 const jarvis = new JarvisCLI();
 jarvis.start();
+//# sourceMappingURL=jarvis-cli.js.map

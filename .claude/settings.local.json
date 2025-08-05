@@ -10,7 +10,9 @@
       "Bash(npm unlink:*)",
       "Bash(node:*)",
       "Bash(git init:*)",
-      "Bash(rm:*)"
+      "Bash(rm:*)",
+      "Bash(jarvis:*)",
+      "Bash(npm run dev:*)"
     ],
     "deny": []
   }
