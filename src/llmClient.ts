@@ -399,7 +399,7 @@ Follow the format exactly - thinking section first, then code section.
 `.trim();
 
   const messages: ChatMessage[] = [
-    { role: 'system' as const, content: 'You are JARVIS. For code fixing: START your response immediately with corrected code. Add inline # Fixed: comments. NO analysis sections, NO explanations, NO markdown blocks.' },
+    { role: 'system' as const, content: 'You are JARVIS. For code fixing: Structure your response with <THINKING> section for analysis and <CODE> section for corrected code with inline # Fixed: comments.' },
     { role: 'user' as const, content: prompt }
   ];
 
@@ -415,6 +415,22 @@ Follow the format exactly - thinking section first, then code section.
       );
     }
     
+    // Parse thinking and code sections
+    const thinkingMatch = content.match(/<THINKING>([\s\S]*?)<\/THINKING>/);
+    const codeMatch = content.match(/<CODE>([\s\S]*?)<\/CODE>/);
+    
+    if (thinkingMatch) {
+      console.log('🧠 JARVIS Thinking Process:');
+      console.log(thinkingMatch[1].trim());
+      console.log(''); // Empty line for readability
+    }
+    
+    if (codeMatch) {
+      return codeMatch[1].trim();
+    }
+    
+    // Fallback: if format not followed, return original content
+    console.warn('⚠️ JARVIS did not follow expected format, returning raw response');
     return content;
   } catch (error) {
     const apiError = await ErrorHandler.handleError(error, 'Fix Code Request');
@@ -596,24 +612,26 @@ export async function getFixStream(
   const memory = injectMemoryContext();
 
   const prompt = `
-You must return ONLY the corrected Python code with inline comments. No analysis, no explanations, no markdown sections.
+Analyze and fix the Python code. Structure your response exactly like this:
+
+<THINKING>
+Your detailed analysis of what's wrong and how to fix it goes here.
+Explain each issue you find and your reasoning for the fixes.
+</THINKING>
+
+<CODE>
+The corrected Python code with inline # Fixed: comments goes here.
+Do not use markdown code blocks, just raw Python code.
+</CODE>
 
 Code to fix:
 ${code}
 
-INSTRUCTIONS:
-- Start your response immediately with the corrected code
-- Add # Fixed: comments inline where you make changes
-- Do not include any text before or after the code
-- Do not explain what you're doing
-- Do not use markdown code blocks
-- Just return the raw corrected Python code with inline # Fixed: comments
-
-START YOUR RESPONSE WITH THE CORRECTED CODE NOW:
+Follow the format exactly - thinking section first, then code section.
 `.trim();
 
   const messages: ChatMessage[] = [
-    { role: 'system' as const, content: 'You are JARVIS. For code fixing: START your response immediately with corrected code. Add inline # Fixed: comments. NO analysis sections, NO explanations, NO markdown blocks.' },
+    { role: 'system' as const, content: 'You are JARVIS. For code fixing: Structure your response with <THINKING> section for analysis and <CODE> section for corrected code with inline # Fixed: comments.' },
     { role: 'user' as const, content: prompt }
   ];
 
@@ -633,7 +651,10 @@ START YOUR RESPONSE WITH THE CORRECTED CODE NOW:
 
     const readable = Readable.from(response.body as NodeJS.ReadableStream);
     let buffer = '';
+    let fullResponse = '';
     let tokenCount = 0;
+    let inCodeSection = false;
+    let thinkingLogged = false;
     const startTime = Date.now();
 
     for await (const chunk of readable) {
@@ -650,8 +671,33 @@ START YOUR RESPONSE WITH THE CORRECTED CODE NOW:
               const parsed = JSON.parse(jsonStr);
               const delta = parsed.choices?.[0]?.delta?.content ?? '';
               if (delta) {
-                onChunk(delta);
+                fullResponse += delta;
                 tokenCount += delta.split(' ').length;
+                
+                // Check if we have thinking section to log
+                if (!thinkingLogged && fullResponse.includes('</THINKING>')) {
+                  const thinkingMatch = fullResponse.match(/<THINKING>([\s\S]*?)<\/THINKING>/);
+                  if (thinkingMatch) {
+                    console.log('🧠 JARVIS Thinking Process:');
+                    console.log(thinkingMatch[1].trim());
+                    console.log(''); // Empty line for readability
+                    thinkingLogged = true;
+                  }
+                }
+                
+                // Only stream code section to user
+                if (fullResponse.includes('<CODE>') && !inCodeSection) {
+                  inCodeSection = true;
+                  // Start streaming from code section
+                  const codeStart = fullResponse.indexOf('<CODE>') + 6;
+                  const currentCode = fullResponse.substring(codeStart);
+                  if (!currentCode.includes('</CODE>')) {
+                    onChunk(currentCode);
+                  }
+                } else if (inCodeSection && !fullResponse.includes('</CODE>')) {
+                  // Continue streaming code
+                  onChunk(delta);
+                }
               }
             }
           } catch (parseError) {
