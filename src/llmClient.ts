@@ -389,12 +389,19 @@ export async function getFixFromLLM(
   console.log(`🛠️ Analyzing and fixing: ${filePath}`);
 
   const prompt = `
-Fix the Python code by correcting errors and adding inline # Fixed: comments.
+Fix the Python code by correcting the actual errors. Do NOT comment out broken code - FIX IT.
 
 Code to fix:
 ${code}
 
-Return ONLY the corrected code with inline # Fixed: comments explaining each fix.
+REQUIREMENTS:
+- Fix syntax errors (missing colons, indentation, etc.)
+- Fix undefined variables by defining them
+- Fix invalid conversions 
+- Add inline # Fixed: comments explaining what you changed
+- Return working Python code, not comments
+
+Example: If you see "if True: print(x)" fix it to "if True:\n    print(x)  # Fixed: Added proper indentation"
 `.trim();
 
   const messages: ChatMessage[] = [
@@ -668,12 +675,19 @@ export async function getFixStream(
   const memory = injectMemoryContext();
 
   const prompt = `
-Fix the Python code by correcting errors and adding inline # Fixed: comments.
+Fix the Python code by correcting the actual errors. Do NOT comment out broken code - FIX IT.
 
 Code to fix:
 ${code}
 
-Return ONLY the corrected code with inline # Fixed: comments explaining each fix.
+REQUIREMENTS:
+- Fix syntax errors (missing colons, indentation, etc.)
+- Fix undefined variables by defining them
+- Fix invalid conversions 
+- Add inline # Fixed: comments explaining what you changed
+- Return working Python code, not comments
+
+Example: If you see "if True: print(x)" fix it to "if True:\n    print(x)  # Fixed: Added proper indentation"
 `.trim();
 
   const messages: ChatMessage[] = [
