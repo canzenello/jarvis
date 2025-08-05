@@ -2,8 +2,12 @@
   "name": "jarvis-ai-assistant",
   "displayName": "JARVIS AI Assistant",
   "description": "Your AI Developer Assistant - Think of JARVIS as your 24/7 AI-powered Software Developer",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "publisher": "ian",
+  "workspaces": [
+    "packages/*",
+    "cli"
+  ],
   "engines": {
     "vscode": "^1.75.0"
   },
@@ -47,18 +51,18 @@
         },
         "jarvis.apiTimeout": {
           "type": "number",
-          "default": 30000,
-          "description": "Base API request timeout in milliseconds"
+          "default": 120000,
+          "description": "Base API request timeout in milliseconds (2 minutes for slower models)"
         },
         "jarvis.baseTimeout": {
           "type": "number",
-          "default": 30000,
-          "description": "Base timeout for fast models (milliseconds)"
+          "default": 90000,
+          "description": "Base timeout for slower models (1.5 minutes)"
         },
         "jarvis.maxTimeout": {
           "type": "number",
-          "default": 180000,
-          "description": "Maximum timeout for very slow models (milliseconds)"
+          "default": 300000,
+          "description": "Maximum timeout for very slow models (5 minutes)"
         },
         "jarvis.maxCacheSize": {
           "type": "number",
@@ -230,7 +234,10 @@
     "pretest": "npm run build && npm run lint",
     "lint": "eslint src --ext ts",
     "test": "node ./out/test/runTest.js",
-    "package": "vsce package"
+    "package": "vsce package",
+    "install:all": "npm install && cd cli && npm install",
+    "build:all": "npm run build && cd cli && npm run build",
+    "dev": "concurrently \"npm run watch\" \"cd cli && npm run dev\""
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
@@ -241,7 +248,11 @@
     "@vscode/test-electron": "^2.3.8",
     "eslint": "^8.56.0",
     "typescript": "^5.8.3",
-    "@vscode/vsce": "^2.22.0"
+    "@vscode/vsce": "^2.22.0",
+    "concurrently": "^8.2.2",
+    "@types/jest": "^29.5.12",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.1.2"
   },
   "dependencies": {
     "node-fetch": "^2.7.0"

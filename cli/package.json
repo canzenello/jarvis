@@ -1,6 +1,6 @@
 {
   "name": "jarvis-cli",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "JARVIS AI Assistant - Terminal Edition",
   "main": "jarvis-cli.js",
   "bin": {
@@ -8,9 +8,12 @@
     "jarvis-cli": "./dist/jarvis-cli.js"
   },
   "scripts": {
-    "build": "tsc jarvis-cli.ts --target es2020 --module commonjs --outDir ./dist --strict",
+    "build": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
     "start": "node dist/jarvis-cli.js",
     "dev": "ts-node jarvis-cli.ts",
+    "lint": "eslint *.ts --ext ts",
+    "test": "echo \"Tests not implemented yet\" && exit 0",
     "install-global": "npm install -g .",
     "link": "npm link"
   },
@@ -19,14 +22,21 @@
   "license": "MIT",
   "dependencies": {
     "node-fetch": "^2.7.0",
-    "@types/node-fetch": "^2.6.11"
+    "@types/node-fetch": "^2.6.13"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
-    "typescript": "^5.3.0",
-    "ts-node": "^10.9.0"
+    "typescript": "^5.8.3",
+    "ts-node": "^10.9.2",
+    "@typescript-eslint/eslint-plugin": "^6.19.0",
+    "@typescript-eslint/parser": "^6.19.0",
+    "eslint": "^8.56.0"
   },
   "engines": {
-    "node": ">=16.0.0"
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yourusername/jarvis-ai-assistant"
   }
 }

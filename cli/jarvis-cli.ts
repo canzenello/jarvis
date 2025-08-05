@@ -41,7 +41,7 @@ class JarvisCLI {
     this.config = {
       apiUrl: 'http://localhost:1234/v1/chat/completions',
       model: 'gpt-4',
-      timeout: 30000,
+      timeout: 120000, // 2 minutes for slower models
       currentDir: process.cwd()
     };
 
@@ -87,6 +87,7 @@ class JarvisCLI {
     this.log('');
     this.log('Welcome to JARVIS CLI! Your AI-powered terminal assistant.', 'green');
     this.log('Type "help" to see available commands or just chat with me!', 'yellow');
+    this.log('💡 Configured for slower models - responses may take a moment', 'dim');
     this.log('');
     this.rl.prompt();
   }
@@ -217,7 +218,7 @@ class JarvisCLI {
   }
 
   private showHelp(): void {
-    this.log('\n🤖 JARVIS CLI - Available Commands (Windows Edition):', 'bright');
+    this.log('\n🤖 JARVIS CLI - Available Commands (Optimized for Slower Models):', 'bright');
     this.log('');
     this.log('📁 File & Directory Operations:', 'yellow');
     this.log('  pwd                    - Show current directory');
@@ -979,7 +980,8 @@ class JarvisCLI {
           const contextPrompt = this.buildContextualPrompt(input);
           
           this.logToolUsage('LLMChat', 'Processing user query with AI model');
-          this.logToolOutput('Generating contextual response...');
+          this.logToolOutput('Connecting to language model...');
+          this.logToolOutput('⏳ This may take a moment with slower models...');
           
           this.logThought('JARVIS Response', 'green');
           process.stdout.write('  ⎿  ');
@@ -1150,8 +1152,8 @@ Provide a helpful response. If they need file information and I haven't already 
             onChunk(' ');
           }
           
-          // Small delay between words for realistic typing effect
-          await new Promise(resolve => setTimeout(resolve, 50 + Math.random() * 100));
+          // Slower delay to match slower model response time
+          await new Promise(resolve => setTimeout(resolve, 80 + Math.random() * 120));
         }
       }
       

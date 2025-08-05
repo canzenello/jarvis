@@ -9,7 +9,8 @@
       "Bash(npm link:*)",
       "Bash(npm unlink:*)",
       "Bash(node:*)",
-      "Bash(git init:*)"
+      "Bash(git init:*)",
+      "Bash(rm:*)"
     ],
     "deny": []
   }

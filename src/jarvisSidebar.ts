@@ -645,6 +645,204 @@ Just type any command or question and I'll help you! 🚀`;
     });
   }
 
+  // New command handlers for Claude Code-like functionality
+  private async handleCreateFileCommand(filePath: string): Promise<void> {
+    try {
+      const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd();
+      const fullPath = path.isAbsolute(filePath) ? filePath : path.join(workspacePath, filePath);
+      
+      this._view?.webview.postMessage({ 
+        type: 'addMessage', 
+        sender: 'assistant', 
+        text: `📝 Creating file: \`${filePath}\`` 
+      });
+
+      // Check if file already exists
+      if (fs.existsSync(fullPath)) {
+        this._view?.webview.postMessage({ 
+          type: 'replaceLastMessage', 
+          text: `⚠️ File already exists: ${filePath}. Would you like to overwrite it?` 
+        });
+        return;
+      }
+
+      // Create directory if it doesn't exist
+      const dir = path.dirname(fullPath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+
+      // Create empty file or with template based on extension
+      const extension = path.extname(filePath).slice(1);
+      let content = '';
+      
+      switch (extension) {
+        case 'ts':
+        case 'js':
+          content = `// ${path.basename(filePath)}\n// Created by JARVIS AI Assistant\n\nexport default function main() {\n  // Your code here\n}\n`;
+          break;
+        case 'py':
+          content = `#!/usr/bin/env python3\n# ${path.basename(filePath)}\n# Created by JARVIS AI Assistant\n\ndef main():\n    \"\"\"Main function\"\"\"\n    pass\n\nif __name__ == \"__main__\":\n    main()\n`;
+          break;
+        case 'md':
+          content = `# ${path.basename(filePath, '.md')}\n\nCreated by JARVIS AI Assistant\n\n## Description\n\nYour content here...\n`;
+          break;
+        default:
+          content = `// ${path.basename(filePath)}\n// Created by JARVIS AI Assistant\n\n`;
+      }
+
+      fs.writeFileSync(fullPath, content);
+      
+      // Open the file in VS Code
+      const document = await vscode.workspace.openTextDocument(fullPath);
+      await vscode.window.showTextDocument(document);
+      
+      this._view?.webview.postMessage({ 
+        type: 'replaceLastMessage', 
+        text: `✅ Created and opened: ${filePath}` 
+      });
+    } catch (error) {
+      this._view?.webview.postMessage({ 
+        type: 'replaceLastMessage', 
+        text: `❌ Failed to create file: ${error}` 
+      });
+    }
+  }
+
+  private async handleEditFileCommand(filePath: string): Promise<void> {
+    try {
+      const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd();
+      const fullPath = path.isAbsolute(filePath) ? filePath : path.join(workspacePath, filePath);
+      
+      this._view?.webview.postMessage({ 
+        type: 'addMessage', 
+        sender: 'assistant', 
+        text: `✏️ Opening file for editing: \`${filePath}\`` 
+      });
+
+      if (!fs.existsSync(fullPath)) {
+        this._view?.webview.postMessage({ 
+          type: 'replaceLastMessage', 
+          text: `❌ File not found: ${filePath}. Would you like me to create it?` 
+        });
+        return;
+      }
+
+      // Open the file in VS Code
+      const document = await vscode.workspace.openTextDocument(fullPath);
+      await vscode.window.showTextDocument(document);
+      
+      this._view?.webview.postMessage({ 
+        type: 'replaceLastMessage', 
+        text: `📝 Opened for editing: ${filePath}` 
+      });
+    } catch (error) {
+      this._view?.webview.postMessage({ 
+        type: 'replaceLastMessage', 
+        text: `❌ Failed to open file: ${error}` 
+      });
+    }
+  }
+
+  private async handleGitCommand(gitCommand: string): Promise<void> {
+    try {
+      const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd();
+      
+      this._view?.webview.postMessage({ 
+        type: 'addMessage', 
+        sender: 'assistant', 
+        text: `🔄 Executing: \`git ${gitCommand}\`` 
+      });
+
+      const { stdout, stderr } = await exec(`git ${gitCommand}`, { cwd: workspacePath });
+      
+      let response = `**Git ${gitCommand}:**\n\n`;
+      
+      if (stdout) {
+        response += `\`\`\`\n${stdout}\n\`\`\`\n`;
+      }
+      
+      if (stderr) {
+        response += `**Warnings:**\n\`\`\`\n${stderr}\n\`\`\``;
+      }
+      
+      if (!stdout && !stderr) {
+        response += '✅ Command executed successfully (no output)';
+      }
+      
+      this._view?.webview.postMessage({ 
+        type: 'replaceLastMessage', 
+        text: response 
+      });
+    } catch (error: any) {
+      let errorMessage = `❌ Git command failed: ${error.message}`;
+      
+      if (error.stdout) {
+        errorMessage += `\n\n**Output:**\n\`\`\`\n${error.stdout}\n\`\`\``;
+      }
+      
+      if (error.stderr) {
+        errorMessage += `\n\n**Error Details:**\n\`\`\`\n${error.stderr}\n\`\`\``;
+      }
+      
+      this._view?.webview.postMessage({ 
+        type: 'replaceLastMessage', 
+        text: errorMessage 
+      });
+    }
+  }
+
+  private async handleProjectAnalysis(): Promise<void> {
+    try {
+      this._view?.webview.postMessage({ 
+        type: 'addMessage', 
+        sender: 'assistant', 
+        text: '🔍 Analyzing project structure and purpose...' 
+      });
+
+      const projectStructure = await FileSystemUtils.getProjectStructure();
+      
+      const analysisPrompt = `
+Analyze this project structure and provide a comprehensive overview:
+
+${projectStructure.summary}
+
+Key files and directories:
+${projectStructure.files.slice(0, 15).map(f => `- ${f.relativePath || f.name} (${f.type})`).join('\n')}
+
+Please provide:
+1. **Project Purpose**: What does this project do?
+2. **Architecture**: How is the code organized?
+3. **Technologies**: What frameworks/languages are used?
+4. **Key Components**: Main modules or features
+5. **Development Status**: Is it complete, in progress, etc.?
+6. **Recommendations**: Suggestions for improvement
+
+Be detailed but concise. Use markdown formatting.
+      `;
+
+      const analysis = await getChatResponse(analysisPrompt);
+      
+      const response = `🏗️ **Project Analysis Complete**\n\n${analysis}`;
+      
+      this._view?.webview.postMessage({ 
+        type: 'replaceLastMessage', 
+        text: response 
+      });
+    } catch (error) {
+      this._view?.webview.postMessage({ 
+        type: 'replaceLastMessage', 
+        text: `❌ Failed to analyze project: ${error}` 
+      });
+    }
+  }
+
+  private async handleClearCommand(): Promise<void> {
+    this._view?.webview.postMessage({ 
+      type: 'clearMessages'
+    });
+  }
+
   // Search command
   private async handleSearchCommand(query: string): Promise<void> {
     try {
@@ -699,25 +897,32 @@ Just type any command or question and I'll help you! 🚀`;
 
   // Enhanced contextual prompt builder
   private async buildAdvancedContextualPrompt(userPrompt: string): Promise<string> {
-    let enhancedPrompt = `You are JARVIS, an advanced AI coding assistant with the following capabilities:
+    let enhancedPrompt = `You are JARVIS, an advanced AI coding assistant like Claude Code with comprehensive development capabilities:
 
-AVAILABLE COMMANDS:
-• "run [command]" - Execute terminal commands
-• "read [file]" - Read file contents  
-• "analyze [file]" - Analyze files with AI insights
-• "ls" or "dir" - List directory contents
-• "pwd" - Show current directory
-• "search [term]" - Search for text in files
-• "fix line [number]" - Fix specific code lines
-• "fix all" - Fix all detected issues
+🛠️ AVAILABLE COMMANDS:
+• File Operations: "read [file]", "create [file]", "edit [file]", "analyze [file]"
+• Code Fixing: "fix line [number]", "fix all", "analyze project"
+• Directory: "ls", "pwd", "search [term]", "find [pattern]"
+• Git: "git status", "git diff", "git add [file]", "git commit [message]"
+• Terminal: "run [command]", "clear"
+• Analysis: "analyze project", "what does this project do?"
 
-You can help with:
-✅ Code analysis and debugging
-✅ File operations and navigation
-✅ Terminal command execution
-✅ Multi-language programming support
-✅ Project structure analysis
-✅ Code suggestions and improvements
+🎯 CORE CAPABILITIES:
+✅ Advanced code analysis and debugging across all languages
+✅ Intelligent file operations with context awareness
+✅ Git integration and version control assistance
+✅ Project structure analysis and recommendations
+✅ Real-time code fixing and optimization
+✅ Multi-language support (TypeScript, Python, Java, C++, etc.)
+✅ Terminal command execution with safety checks
+✅ Context-aware responses based on current workspace
+
+💡 INTERACTION STYLE:
+• Be conversational and helpful like Claude Code
+• Provide detailed explanations when asked
+• Suggest relevant commands when appropriate
+• Show thinking process for complex requests
+• Offer multiple solutions when applicable
 
 Current Context:
 `;
@@ -897,7 +1102,25 @@ Current Context:
             <div id="messages">
                 <div class="empty-state">
                     <h3>👋 Hello!</h3>
-                    <p>I'm JARVIS, your AI development assistant. Click "📚 Explain" to get streaming explanations of your selected code!</p>
+                    <p>I'm JARVIS, your AI development assistant like Claude Code. I can help with:</p>
+                    <div style="text-align: left; display: inline-block; background: rgba(255,255,255,0.05); padding: 12px; border-radius: 6px; margin: 12px 0;">
+                        <strong>🛠️ File Operations:</strong><br>
+                        • "create new-file.ts" - Create files with templates<br>
+                        • "read package.json" - View file contents<br>
+                        • "edit src/main.ts" - Open files for editing<br><br>
+                        
+                        <strong>🔍 Analysis:</strong><br>
+                        • "analyze project" - Understand your codebase<br>
+                        • "search TODO" - Find text across files<br><br>
+                        
+                        <strong>🔄 Git Integration:</strong><br>
+                        • "git status" - Check repository state<br>
+                        • "git diff" - See your changes<br>
+                        • "git commit" - Commit with AI messages<br><br>
+                        
+                        <strong>💬 And much more...</strong><br>
+                        Just chat naturally - I understand context!
+                    </div>
                 </div>
             </div>
             <div id="input-container">
@@ -1017,6 +1240,40 @@ Current Context:
             }
         }
         
+        function clearMessages() {
+            const messages = document.getElementById('messages');
+            messages.innerHTML = '';
+            messageCount = 0;
+            streamingMessages.clear();
+            
+            // Show enhanced empty state
+            const emptyState = document.createElement('div');
+            emptyState.className = 'empty-state';
+            emptyState.innerHTML = `
+                <h3>👋 Welcome back!</h3>
+                <p>I'm JARVIS, your AI development assistant like Claude Code. I can help with:</p>
+                <div style="text-align: left; display: inline-block; background: rgba(255,255,255,0.05); padding: 12px; border-radius: 6px; margin: 12px 0;">
+                    <strong>🛠️ File Operations:</strong><br>
+                    • "create new-file.ts" - Create files with templates<br>
+                    • "read package.json" - View file contents<br>
+                    • "edit src/main.ts" - Open files for editing<br><br>
+                    
+                    <strong>🔍 Analysis:</strong><br>
+                    • "analyze project" - Understand your codebase<br>
+                    • "search TODO" - Find text across files<br><br>
+                    
+                    <strong>🔄 Git Integration:</strong><br>
+                    • "git status" - Check repository state<br>
+                    • "git diff" - See your changes<br>
+                    • "git commit" - Commit with AI messages<br><br>
+                    
+                    <strong>💬 And much more...</strong><br>
+                    Just chat naturally - I understand context!
+                </div>
+            `;
+            messages.appendChild(emptyState);
+        }
+        
         document.getElementById('input').addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
@@ -1046,6 +1303,9 @@ Current Context:
                     break;
                 case 'replaceLastMessage':
                     replaceLastMessage(message.text);
+                    break;
+                case 'clearMessages':
+                    clearMessages();
                     break;
                 default:
                     console.log('❌ Unknown message type:', message.type);
