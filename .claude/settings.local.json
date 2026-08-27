@@ -12,7 +12,20 @@
       "Bash(git init:*)",
       "Bash(rm:*)",
       "Bash(jarvis:*)",
-      "Bash(npm run dev:*)"
+      "Bash(npm run dev:*)",
+      "Bash(npm install:*)",
+      "Bash(npm run lint:*)",
+      "Bash(grep:*)",
+      "Bash(timeout:*)",
+      "Bash(npm start)",
+      "Bash(powershell:*)",
+      "Bash(dir:*)",
+      "Bash(sc query:*)",
+      "Bash(net start:*)",
+      "Bash(tasklist)",
+      "Bash(mkdir:*)",
+      "Bash(test_jarvis.bat)",
+      "Bash(del new_smart_detection.ts)"
     ],
     "deny": []
   }

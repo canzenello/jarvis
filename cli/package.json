@@ -1,7 +1,7 @@
 {
   "name": "jarvis-cli",
   "version": "0.1.0",
-  "description": "JARVIS AI Assistant - Terminal Edition",
+  "description": "I.A.N AI Assistant - Terminal Edition",
   "main": "jarvis-cli.js",
   "bin": {
     "jarvis": "./dist/jarvis-cli.js",
@@ -11,26 +11,47 @@
     "build": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "start": "node dist/jarvis-cli.js",
+    "web": "node dist/server.js",
+    "web:dev": "ts-node server.ts",
     "dev": "ts-node jarvis-cli.ts",
     "lint": "eslint *.ts --ext ts",
     "test": "echo \"Tests not implemented yet\" && exit 0",
     "install-global": "npm install -g .",
     "link": "npm link"
   },
-  "keywords": ["ai", "assistant", "cli", "terminal", "jarvis", "code-analysis"],
-  "author": "JARVIS AI",
+  "keywords": [
+    "ai",
+    "assistant",
+    "cli",
+    "terminal",
+    "jarvis",
+    "code-analysis"
+  ],
+  "author": "I.A.N AI",
   "license": "MIT",
   "dependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "axios": "^1.6.7",
+    "chalk": "^4.1.2",
+    "cheerio": "^1.0.0-rc.12",
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "glob": "^10.3.10",
+    "imapflow": "^1.2.18",
     "node-fetch": "^2.7.0",
-    "@types/node-fetch": "^2.6.13"
+    "screenshot-desktop": "^1.15.1"
   },
   "devDependencies": {
+    "@types/glob": "^8.1.0",
+    "@types/imapflow": "^1.0.23",
     "@types/node": "^20.11.0",
-    "typescript": "^5.8.3",
+    "@types/screenshot-desktop": "^1.15.0",
+    "@typescript-eslint/eslint-plugin": "^8.39.0",
+    "@typescript-eslint/parser": "^8.39.0",
+    "eslint": "^8.56.0",
     "ts-node": "^10.9.2",
-    "@typescript-eslint/eslint-plugin": "^6.19.0",
-    "@typescript-eslint/parser": "^6.19.0",
-    "eslint": "^8.56.0"
+    "typescript": "^5.8.3"
   },
   "engines": {
     "node": ">=18.0.0"

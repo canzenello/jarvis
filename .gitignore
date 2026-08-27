@@ -1,0 +1,44 @@
+﻿# Dependencies
+node_modules/
+*/node_modules/
+
+# Build & Compilation
+dist/
+*/dist/
+out/
+*/out/
+*.tsbuildinfo
+
+# Binary TTS engines & large models
+piper/
+*/piper/
+*.onnx
+*.onnx.json
+
+# Audio & Image Dumps
+*.wav
+*.mp3
+*.png
+*.jpg
+*.jpeg
+
+# Logs & Session Dumps
+*.log
+*/server_*.log
+*.tmp
+*.temp
+
+# Secrets & Local User Auth
+.env
+.env.*
+*spotify_user_auth.json
+
+# Editor & History
+.history/
+.claude/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+.DS_Store
+Thumbs.db

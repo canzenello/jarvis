@@ -130,7 +130,7 @@ export class CodeSuggestionsProvider implements vscode.CodeActionProvider {
         ? new vscode.Range(issue.line, 0, issue.line, editor.document.lineAt(issue.line).text.length)
         : new vscode.Range(issue.line, issue.column, issue.line, issue.column + Math.max(issue.length, 1));
 
-      let explanation = this.generateExplanation(issue, editor.document);
+      const explanation = this.generateExplanation(issue, editor.document);
 
       return {
         range,

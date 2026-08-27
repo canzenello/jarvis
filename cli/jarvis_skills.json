@@ -1,0 +1,58 @@
+[
+  {
+    "id": "1787718204416-lwix3h",
+    "name": "morning_routine",
+    "description": "Starts the day by playing lofi music on Spotify, opening GitHub in Chrome, and checking the weather.",
+    "steps": [
+      {
+        "tool": "spotify_play",
+        "args": {
+          "query": "lofi beats",
+          "type": "playlist"
+        }
+      },
+      {
+        "tool": "manage_applications",
+        "args": {
+          "action": "launch",
+          "app": "chrome",
+          "url": "https://github.com"
+        }
+      },
+      {
+        "tool": "web_search",
+        "args": {
+          "query": "weather"
+        }
+      }
+    ],
+    "createdAt": "2026-08-26T04:23:24.416Z"
+  },
+  {
+    "id": "1787725217693-nb5vsw",
+    "name": "wrap_up",
+    "description": "Closes Firefox, stops Spotify music playback, and sets system volume to 10%.",
+    "steps": [
+      {
+        "tool": "manage_applications",
+        "args": {
+          "action": "close",
+          "app": "firefox"
+        }
+      },
+      {
+        "tool": "spotify_control",
+        "args": {
+          "action": "play_pause"
+        }
+      },
+      {
+        "tool": "set_volume",
+        "args": {
+          "level": 10
+        }
+      }
+    ],
+    "createdAt": "2026-08-26T06:20:17.693Z"
+  }
+]

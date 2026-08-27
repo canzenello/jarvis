@@ -1,0 +1,19 @@
+{
+  "learned_commands": {},
+  "search_preferences": {
+    "default": {
+      "engine": "duckduckgo",
+      "usage_count": 0,
+      "success_rate": 1,
+      "url_template": "https://html.duckduckgo.com/html/?q={query}"
+    },
+    "browser_search": {
+      "engine": "google",
+      "usage_count": 5,
+      "success_rate": 1,
+      "url_template": "https://www.google.com/search?q={query}"
+    }
+  },
+  "command_aliases": {},
+  "behavioral_patterns": {}
+}

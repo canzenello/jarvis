@@ -1,0 +1,17 @@
+[
+  {
+    "id": "1",
+    "content": "Greet user",
+    "status": "completed"
+  },
+  {
+    "id": "2",
+    "content": "Confirm availability of tools",
+    "status": "completed"
+  },
+  {
+    "id": "3",
+    "content": "Ready for instructions",
+    "status": "pending"
+  }
+]

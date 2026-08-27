@@ -1,0 +1,83 @@
+{
+  "userPatterns": {
+    "commonCommands": [
+      "can you edit your  files for me",
+      "can you make a new file and call it new.ts",
+      "where did you save it",
+      "d:\\ai\\test\\vs\\src\\codesuggestionsprovider.ts",
+      "d:\\ai\\test\\vs\\src\\index.ts",
+      "d:\\ai\\test\\vs\\src\\integration-instructions.txt",
+      "d:\\ai\\test\\vs\\src\\new_features.d.ts",
+      "d:\\ai\\test\\vs\\src\\new_features.d.ts.map",
+      "d:\\ai\\test\\vs\\src\\new_features.js",
+      "d:\\ai\\test\\vs\\src\\new_features.js.map",
+      "d:\\ai\\test\\vs\\src\\new_features.ts",
+      "can you add a new feature",
+      "can you add a feature for me?",
+      "what features do you have?",
+      "yes create file for me",
+      "hello",
+      "tell me a story",
+      "thanks",
+      "ok lets create a file new.ts",
+      "no i talking about creating a new file called new.ts",
+      "where is it",
+      "its not there",
+      "ok lets try again",
+      "yes do that",
+      "no i am askin you to craete fake.ts file",
+      "no where is the file",
+      "no im saying open the fake.ts for me",
+      "can you run dir to show me the files?",
+      "can you show me what files are in this directory?",
+      "no i am telliing you",
+      "yes thank you",
+      "ok back to chatting, how would we create so when i paste code in your chat box you do not read every line",
+      "ok do you rememeber my name",
+      "you do i created it",
+      "no i am saying to remember",
+      "you got it wrong again",
+      "private list<chatmessage> messages = new();",
+      "public void adduser(string content)",
+      "public void addassistant(string content)",
+      "can you detect code",
+      "ok this public class simplechatstate",
+      "whats the weather in vancouver",
+      "whats my name",
+      "what do you remember",
+      "can you code itself",
+      "can you code yourself",
+      "how do we add a new feature for you",
+      "can you create file testers.py",
+      "what can you remember",
+      "what can you rememeber"
+    ],
+    "workingHours": [
+      "23",
+      "0",
+      "10",
+      "11",
+      "14",
+      "15",
+      "19",
+      "20",
+      "21",
+      "1",
+      "17",
+      "18",
+      "22",
+      "12",
+      "16"
+    ],
+    "preferredLanguages": [
+      "py"
+    ],
+    "codingStyle": []
+  },
+  "sessionData": {
+    "recentFiles": [
+      "test_errors.py"
+    ],
+    "activeGoals": []
+  }
+}

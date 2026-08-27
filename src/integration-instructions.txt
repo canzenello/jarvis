@@ -1,0 +1,1 @@
+\n// Add this to your main jarvis-cli.ts to integrate the token counting feature:\n// import { tokenCounter } from '../src';\n// \n// Then in your message processing loop, add:\n// const tokenDisplay = tokenCounter.updateCount(userInput, toolResult || llmResponse);\n// console.log(tokenDisplay);

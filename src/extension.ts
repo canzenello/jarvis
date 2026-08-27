@@ -58,12 +58,12 @@ export class ModelStatusBarProvider {
 }
 
 export function activate(context: vscode.ExtensionContext) {
-  console.log('🤖 JARVIS AI Assistant is now active!');
+  console.log('🤖 I.A.N AI Assistant is now active!');
   
   // Initialize storage manager first
   StorageManager.initialize(context);
   
-  vscode.window.showInformationMessage('🤖 JARVIS AI Assistant activated! Multi-language code assistant ready.');
+  vscode.window.showInformationMessage('🤖 I.A.N AI Assistant activated! Multi-language code assistant ready.');
 
   // Initialize components
   const codeSuggestionsProvider = new CodeSuggestionsProvider(context);
@@ -78,7 +78,7 @@ export function activate(context: vscode.ExtensionContext) {
   );
   context.subscriptions.push(inlineProvider);
 
-  // Register JARVIS sidebar
+  // Register I.A.N sidebar
   const jarvisSidebar = new JarvisSidebar(context, codeSuggestionsProvider);
   const sidebarProvider = vscode.window.registerWebviewViewProvider(
     'jarvis.chat',
@@ -110,7 +110,7 @@ export function activate(context: vscode.ExtensionContext) {
   // Command: Clear suggestions
   const clearSuggestionsCommand = vscode.commands.registerCommand('jarvis.clearSuggestions', () => {
     codeSuggestionsProvider.clearDecorations();
-    vscode.window.showInformationMessage('🧹 JARVIS suggestions cleared.');
+    vscode.window.showInformationMessage('🧹 I.A.N suggestions cleared.');
   });
   context.subscriptions.push(clearSuggestionsCommand);
 
@@ -456,7 +456,7 @@ export function activate(context: vscode.ExtensionContext) {
         })),
         {
           placeHolder: 'Select a model to use',
-          title: 'JARVIS Model Selection'
+          title: 'I.A.N Model Selection'
         }
       );
       
@@ -477,7 +477,7 @@ export function activate(context: vscode.ExtensionContext) {
     try {
       const storage = StorageManager.getInstance();
       storage.clearCache();
-      vscode.window.showInformationMessage('🗑️ JARVIS cache cleared successfully!');
+      vscode.window.showInformationMessage('🗑️ I.A.N cache cleared successfully!');
     } catch (error) {
       vscode.window.showErrorMessage(`Failed to clear cache: ${error}`);
     }
@@ -490,7 +490,7 @@ export function activate(context: vscode.ExtensionContext) {
       const storage = StorageManager.getInstance();
       const stats = storage.getCacheStats();
       
-      const message = `📊 JARVIS Cache Statistics:
+      const message = `📊 I.A.N Cache Statistics:
       
 • Cache Size: ${stats.size} items
 • Hit Rate: ${(stats.hitRate * 100).toFixed(1)}%
@@ -522,7 +522,7 @@ export function activate(context: vscode.ExtensionContext) {
         codeSuggestionsProvider.updateDiagnostics(editor.document, updatedIssues);
       }
       
-      vscode.window.showInformationMessage('🛠️ JARVIS fix applied successfully!');
+      vscode.window.showInformationMessage('🛠️ I.A.N fix applied successfully!');
     }
   );
   context.subscriptions.push(cleanupAfterFixCommand);
@@ -533,7 +533,7 @@ export function activate(context: vscode.ExtensionContext) {
       const document = await vscode.workspace.openTextDocument(uri);
       const success = await codeSuggestionsProvider.applySuggestion(document, range);
       if (!success) {
-        vscode.window.showWarningMessage('Could not apply JARVIS suggestion.');
+        vscode.window.showWarningMessage('Could not apply I.A.N suggestion.');
       }
     }
   );
@@ -541,7 +541,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   // ========== USER-FACING COMMANDS ==========
   
-  // Command: Chat with JARVIS
+  // Command: Chat with I.A.N
   const chatCommand = vscode.commands.registerCommand('jarvis.chat', () => {
     vscode.commands.executeCommand('workbench.view.extension.jarvis-ai');
   });
@@ -577,7 +577,7 @@ export function activate(context: vscode.ExtensionContext) {
     await vscode.window.withProgress(
       { 
         location: vscode.ProgressLocation.Notification, 
-        title: `🤖 JARVIS is fixing your ${language} code...`,
+        title: `🤖 I.A.N is fixing your ${language} code...`,
         cancellable: true
       }, 
       async (progress, token) => {
@@ -601,12 +601,12 @@ export function activate(context: vscode.ExtensionContext) {
             });
             
             progress.report({ increment: 100, message: 'Complete!' });
-            vscode.window.showInformationMessage(`🛠️ JARVIS has fixed your ${language} code!`);
+            vscode.window.showInformationMessage(`🛠️ I.A.N has fixed your ${language} code!`);
           } else if (!token.isCancellationRequested) {
-            vscode.window.showWarningMessage(`JARVIS couldn't improve the ${language} code or no changes were needed.`);
+            vscode.window.showWarningMessage(`I.A.N couldn't improve the ${language} code or no changes were needed.`);
           }
         } catch (error) {
-          vscode.window.showErrorMessage(`JARVIS encountered an error: ${error}`);
+          vscode.window.showErrorMessage(`I.A.N encountered an error: ${error}`);
         }
       }
     );
@@ -660,7 +660,7 @@ ${selectedText}
   // Command: Generate code
   const generateCodeCommand = vscode.commands.registerCommand('jarvis.generateCode', async () => {
     const description = await vscode.window.showInputBox({
-      prompt: 'Describe what code you want JARVIS to generate',
+      prompt: 'Describe what code you want I.A.N to generate',
       placeHolder: 'e.g., Create a React component for a user profile card',
       ignoreFocusOut: true
     });
@@ -678,7 +678,7 @@ ${selectedText}
     try {
       await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
-        title: `🤖 JARVIS is generating ${language} code...`
+        title: `🤖 I.A.N is generating ${language} code...`
       }, async () => {
         const prompt = `Generate ${language} code for: ${description}\n\nProvide clean, well-commented, production-ready code with proper error handling.`;
         const generatedCode = await getChatResponse(prompt);
@@ -689,10 +689,10 @@ ${selectedText}
         });
         
         await vscode.window.showTextDocument(doc);
-        vscode.window.showInformationMessage(`🚀 JARVIS has generated your ${language} code!`);
+        vscode.window.showInformationMessage(`🚀 I.A.N has generated your ${language} code!`);
       });
     } catch (error) {
-      vscode.window.showErrorMessage(`JARVIS couldn't generate code: ${error}`);
+      vscode.window.showErrorMessage(`I.A.N couldn't generate code: ${error}`);
     }
   });
   context.subscriptions.push(generateCodeCommand);
@@ -702,7 +702,7 @@ ${selectedText}
     try {
       await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
-        title: '🔍 JARVIS is analyzing your multi-language project...'
+        title: '🔍 I.A.N is analyzing your multi-language project...'
       }, async () => {
         const projectStructure = await FileSystemUtils.getProjectStructure();
         
@@ -728,15 +728,15 @@ Please provide:
         const analysis = await getChatResponse(analysisPrompt);
 
         const doc = await vscode.workspace.openTextDocument({
-          content: `JARVIS Multi-Language Project Analysis\n${'='.repeat(40)}\n\n${analysis}`,
+          content: `I.A.N Multi-Language Project Analysis\n${'='.repeat(40)}\n\n${analysis}`,
           language: 'markdown'
         });
         
         await vscode.window.showTextDocument(doc);
-        vscode.window.showInformationMessage('📊 JARVIS has completed the multi-language project analysis!');
+        vscode.window.showInformationMessage('📊 I.A.N has completed the multi-language project analysis!');
       });
     } catch (error) {
-      vscode.window.showErrorMessage(`JARVIS couldn't analyze the project: ${error}`);
+      vscode.window.showErrorMessage(`I.A.N couldn't analyze the project: ${error}`);
     }
   });
   context.subscriptions.push(analyzeProjectCommand);
@@ -779,10 +779,10 @@ ${selectedText}
   });
   context.subscriptions.push(explainLiveToSidebar);
 
-  console.log('🎉 JARVIS Multi-Language Assistant: All commands registered successfully!');
+  console.log('🎉 I.A.N Multi-Language Assistant: All commands registered successfully!');
   console.log('🔧 Supported languages: Python, JavaScript, TypeScript, Java, C#, C++, PHP, Go, Rust');
 }
 
 export function deactivate() {
-  console.log('🤖 JARVIS AI Assistant is now deactivated.');
+  console.log('🤖 I.A.N AI Assistant is now deactivated.');
 }

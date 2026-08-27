@@ -1,0 +1,980 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JARVIS Interface</title>
+    <style>
+        body {
+            background-color: #050510;
+            color: #00ffcc;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-height: 100vh;
+            margin: 0;
+            padding: 20px;
+            overflow: hidden;
+        }
+
+        .arc-reactor {
+            position: relative;
+            width: 200px;
+            height: 200px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(0,255,204,0.1) 0%, rgba(0,0,0,0) 70%);
+            box-shadow: 0 0 50px rgba(0, 255, 204, 0.2), inset 0 0 50px rgba(0, 255, 204, 0.1);
+            border: 2px solid rgba(0, 255, 204, 0.3);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin-top: 20px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .arc-reactor.listening {
+            animation: pulse 1s infinite;
+            border-color: #ff0055;
+            box-shadow: 0 0 80px rgba(255, 0, 85, 0.4);
+        }
+
+        .arc-reactor.speaking {
+            animation: pulse-speak 0.5s infinite alternate;
+            border-color: #00ccff;
+        }
+
+        .inner-ring {
+            position: absolute;
+            width: 150px;
+            height: 150px;
+            border-radius: 50%;
+            border: 4px dashed rgba(0, 255, 204, 0.5);
+            animation: spin 20s linear infinite;
+        }
+
+        .core {
+            width: 60px;
+            height: 60px;
+            background-color: rgba(0, 255, 204, 0.8);
+            border-radius: 50%;
+            box-shadow: 0 0 40px #00ffcc;
+        }
+
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
+        @keyframes pulse-speak { 0% { transform: scale(1); opacity: 0.8; } 100% { transform: scale(1.1); opacity: 1; } }
+
+        #chat-log {
+            margin-top: 20px;
+            width: 90%;
+            max-width: 600px;
+            height: 250px;
+            overflow-y: auto;
+            border: 1px solid rgba(0, 255, 204, 0.2);
+            padding: 15px;
+            background: rgba(0, 0, 0, 0.5);
+            border-radius: 10px;
+        }
+
+        .message { margin-bottom: 10px; line-height: 1.4; }
+        .user { color: #fff; }
+        .jarvis { color: #00ffcc; font-weight: bold; }
+
+        .weather-card { margin: 12px 0 16px; padding: 14px; border: 1px solid rgba(0, 255, 204, 0.45); border-radius: 8px; background: rgba(0, 40, 45, 0.72); color: #d9fffa; }
+        .weather-current { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 8px; }
+        .weather-location { color: #00ffcc; font-weight: bold; }
+        .weather-temperature { font-size: 1.5rem; color: #fff; }
+        .weather-details { margin: 8px 0 12px; font-size: 0.8rem; color: #a9d8d2; }
+        .weather-forecast { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+        .weather-day { padding: 8px; border-left: 1px solid rgba(0, 255, 204, 0.25); font-size: 0.75rem; }
+        .weather-day strong, .weather-day span { display: block; margin-bottom: 6px; }
+        .weather-source { display: block; margin-top: 10px; color: #75bdb5; font-size: 0.65rem; }
+
+        .screenshot-card { margin: 12px 0 16px; padding: 10px; border: 1px solid rgba(0, 204, 255, 0.5); border-radius: 8px; background: rgba(0, 20, 40, 0.8); }
+        .screenshot-card img { display: block; width: 100%; max-height: 360px; object-fit: contain; margin-top: 8px; cursor: crosshair; }
+        .screenshot-path { display: block; margin-top: 8px; color: #8bbdcc; font-size: 0.7rem; word-break: break-all; }
+        
+        #discovery-panel {
+            display:none;
+            margin-top: 20px;
+            padding: 15px;
+            border: 1px solid #ff0055;
+            background: rgba(255,0,85,0.1);
+            border-radius: 10px;
+            text-align: center;
+            width: 90%;
+            max-width: 600px;
+        }
+
+        .candidate-btn {
+            display: block;
+            width: 100%;
+            padding: 10px;
+            margin: 5px 0;
+            background: rgba(0, 255, 204, 0.2);
+            border: 1px solid #00ffcc;
+            color: #00ffcc;
+            cursor: pointer;
+            text-align: left;
+            font-size: 0.8rem;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .candidate-btn:hover {
+            background: rgba(0, 255, 204, 0.4);
+        }
+
+        .status-text { margin-top: 15px; font-size: 1rem; letter-spacing: 1px; text-transform: uppercase; }
+    </style>
+</head>
+<body>
+
+    <div class="arc-reactor" id="mic-button" onclick="toggleListening()">
+        <div class="inner-ring"></div>
+        <div class="core"></div>
+    </div>
+    
+    <div class="status-text" id="status">SYSTEM ONLINE</div>
+    <div id="audio-controls" style="display:none; margin-top: 10px; gap: 8px; justify-content: center;">
+        <button id="pause-btn" onclick="toggleAudioPause()" style="padding:6px 14px; background:#111; color:#00ffcc; border:1px solid rgba(0,255,204,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">⏸️ PAUSE</button>
+        <button id="stop-btn" onclick="stopAudioPlayback()" style="padding:6px 14px; background:#111; color:#ff0055; border:1px solid rgba(255,0,85,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">⏹️ STOP</button>
+    </div>
+    <div style="display:flex; gap:10px; margin-top:10px; flex-wrap:wrap; justify-content:center;">
+        <button id="wake-toggle" onclick="toggleWakeMode()" style="padding:6px 14px; background:#111; color:#00ffcc; border:1px solid rgba(0,255,204,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">Wake Word: ON</button>
+        <button id="vision-toggle" onclick="toggleLiveVision()" style="padding:6px 14px; background:#111; color:#bf00ff; border:1px solid rgba(191,0,255,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px; transition:all 0.3s ease;">👁️ Live Vision: OFF</button>
+        <button id="brain-btn" onclick="openBrainInspector()" style="padding:6px 14px; background:#111; color:#00e5ff; border:1px solid rgba(0,229,255,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">🧠 Brain</button>
+        <button id="clear-btn" onclick="clearConversationContext()" style="padding:6px 14px; background:#111; color:#ffaa00; border:1px solid rgba(255,170,0,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">🧹 Reset Context</button>
+    </div>
+
+    <div id="live-vision-pip" style="display:none; position:fixed; top:20px; right:20px; width:250px; border:1px solid #bf00ff; border-radius:8px; background:rgba(15,0,25,0.92); box-shadow:0 0 25px rgba(191,0,255,0.5); padding:8px; z-index:1500; text-align:center; user-select:none;">
+        <div id="vision-pip-header" style="font-size:0.75rem; color:#bf00ff; font-weight:bold; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; cursor:move;">
+            <span>🔴 LIVE VISION</span>
+            <div style="display:flex; gap:8px; align-items:center;">
+                <span style="cursor:pointer; font-size:0.85rem; color:#aaa;" onclick="togglePipMinimize()" title="Minimize / Expand">─</span>
+                <span style="cursor:pointer; font-size:0.85rem; color:#fff;" onclick="toggleLiveVision()" title="Close">✕</span>
+            </div>
+        </div>
+        <div id="vision-pip-body">
+            <video id="vision-video" autoplay playsinline muted style="width:100%; border-radius:4px; max-height:140px; object-fit:cover;"></video>
+        </div>
+        <canvas id="vision-canvas" style="display:none;"></canvas>
+    </div>
+
+    <div id="chat-log"></div>
+
+    <form id="text-input-form" style="display:flex; width:90%; max-width:600px; margin-top:10px; gap:8px;" onsubmit="return handleTextSubmit(event)">
+        <input type="text" id="text-input" placeholder="Type a message..." autocomplete="off"
+            style="flex:1; padding:10px 14px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.3); border-radius:8px; color:#00ffcc; font-family:inherit; font-size:0.9rem;">
+        <button type="submit" style="padding:10px 18px; background:#111; color:#00ffcc; border:1px solid rgba(0,255,204,0.4); border-radius:8px; cursor:pointer; font-family:inherit;">Send</button>
+    </form>
+
+    <!-- Brain Inspector Modal -->
+    <div id="brain-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:2000; justify-content:center; align-items:center;">
+        <div style="background:#0a0e17; border:1px solid #00e5ff; border-radius:12px; width:90%; max-width:700px; max-height:85vh; display:flex; flex-direction:column; box-shadow:0 0 30px rgba(0,229,255,0.3); padding:20px; overflow:hidden;">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(0,229,255,0.2); padding-bottom:12px;">
+                <div style="font-size:1.2rem; font-weight:bold; color:#00e5ff; letter-spacing:2px;">🧠 JARVIS BRAIN & MEMORY INSPECTOR</div>
+                <button onclick="closeBrainInspector()" style="background:none; border:none; color:#fff; font-size:1.4rem; cursor:pointer;">✕</button>
+            </div>
+            <div style="display:flex; gap:8px; margin-top:14px; border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:8px;">
+                <button class="brain-tab-btn" id="tab-facts" onclick="switchBrainTab('facts')" style="padding:6px 14px; background:#111; color:#00e5ff; border:1px solid #00e5ff; border-radius:6px; cursor:pointer; font-family:inherit;">📝 Facts & Context</button>
+                <button class="brain-tab-btn" id="tab-skills" onclick="switchBrainTab('skills')" style="padding:6px 14px; background:#111; color:#888; border:1px solid #333; border-radius:6px; cursor:pointer; font-family:inherit;">🛠️ Custom Skills</button>
+                <button class="brain-tab-btn" id="tab-rules" onclick="switchBrainTab('rules')" style="padding:6px 14px; background:#111; color:#888; border:1px solid #333; border-radius:6px; cursor:pointer; font-family:inherit;">📜 Learned Rules</button>
+            </div>
+            <div id="brain-tab-content" style="flex:1; overflow-y:auto; margin-top:14px; padding-right:6px; display:flex; flex-direction:column; gap:10px;">
+                <!-- Content dynamically populated -->
+            </div>
+            <div style="margin-top:14px; border-top:1px solid rgba(0,229,255,0.2); padding-top:10px; display:flex; justify-content:space-between; align-items:center;">
+                <span id="brain-stats" style="font-size:0.8rem; color:#888;">Loaded</span>
+                <button onclick="loadBrainData()" style="padding:5px 12px; background:#111; color:#00e5ff; border:1px solid rgba(0,229,255,0.4); border-radius:6px; cursor:pointer;">🔄 Refresh</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="discovery-panel">
+        <div style="color: #ff0055; font-weight: bold; margin-bottom: 10px;">DISCOVERY MODE: SELECT APPLICATION</div>
+        <div id="candidates-list"></div>
+        <button onclick="cancelDiscovery()" style="margin-top:10px; padding: 5px 15px; background: #333; color: #fff; border: none; cursor: pointer;">CANCEL</button>
+    </div>
+
+    <audio id="audio-player" style="display: none;"></audio>
+
+    <script>
+        const chatLog = document.getElementById('chat-log');
+        const statusText = document.getElementById('status');
+        const arcReactor = document.getElementById('mic-button');
+        const audioPlayer = document.getElementById('audio-player');
+        const discoveryPanel = document.getElementById('discovery-panel');
+        const candidatesList = document.getElementById('candidates-list');
+        const textInput = document.getElementById('text-input');
+
+        function handleTextSubmit(event) {
+            event.preventDefault();
+            const text = textInput.value.trim();
+            if (!text) return false;
+            textInput.value = '';
+            appendMessage('User', text);
+            sendToJarvis(text);
+            return false;
+        }
+
+        let knownCandidates = [];
+
+        async function teachElement(event) {
+            const img = event.target;
+            const rect = img.getBoundingClientRect();
+            const xRel = (event.clientX - rect.left) / rect.width;
+            const yRel = (event.clientY - rect.top) / rect.height;
+            const name = prompt("What is the name of this UI element? (e.g. 'Spotify Search Bar')");
+            if (!name) return;
+            const res = await fetch('http://localhost:3000/api/learn-ui', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name, xRel, yRel })
+            });
+            const data = await res.json();
+            appendMessage('JARVIS', data.text);
+            if (data.audioUrl) playAudio(data.audioUrl);
+        }
+        
+        // 1. Discovery Polling
+        setInterval(async () => {
+            try {
+                const res = await fetch('http://localhost:3000/api/status');
+                const state = await res.json();
+                
+                if (state.discoveryActive) {
+                    discoveryPanel.style.display = 'block';
+                    
+                    // Only update if candidates changed
+                    if (state.candidates.length !== knownCandidates.length) {
+                        knownCandidates = state.candidates;
+                        candidatesList.innerHTML = '';
+                        state.candidates.forEach(c => {
+                            const btn = document.createElement('button');
+                            btn.className = 'candidate-btn';
+                            btn.innerHTML = `<strong>${c.name}</strong><br>${c.path}`;
+                            btn.onclick = () => confirmLearn(c.path);
+                            candidatesList.appendChild(btn);
+                        });
+                    }
+                } else {
+                    discoveryPanel.style.display = 'none';
+                    knownCandidates = [];
+                }
+            } catch (e) {}
+        }, 1500);
+
+        async function confirmLearn(path) {
+            const res = await fetch('http://localhost:3000/api/confirm-learn', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path })
+            });
+            const data = await res.json();
+            appendMessage('JARVIS', data.text);
+            if (data.audioUrl) playAudio(data.audioUrl);
+        }
+
+        function cancelDiscovery() {
+            fetch('http://localhost:3000/api/confirm-learn', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: null })
+            });
+        }
+
+        // Live Vision Streaming Logic
+        let visionStream = null;
+        let visionInterval = null;
+        const visionToggle = document.getElementById('vision-toggle');
+        const visionPip = document.getElementById('live-vision-pip');
+        const visionVideo = document.getElementById('vision-video');
+        const visionCanvas = document.getElementById('vision-canvas');
+
+        async function toggleLiveVision() {
+            if (visionStream) {
+                stopLiveVision();
+            } else {
+                await startLiveVision();
+            }
+        }
+
+        async function startLiveVision() {
+            try {
+                visionStream = await navigator.mediaDevices.getDisplayMedia({
+                    video: { frameRate: 2, width: { ideal: 1920, max: 2560 }, height: { ideal: 1080, max: 1440 } },
+                    audio: false
+                });
+
+                visionVideo.srcObject = visionStream;
+                visionPip.style.display = 'block';
+                visionToggle.innerText = '👁️ Live Vision: ACTIVE';
+                visionToggle.style.color = '#00ffcc';
+                visionToggle.style.borderColor = '#00ffcc';
+                visionToggle.style.boxShadow = '0 0 15px rgba(0, 255, 204, 0.4)';
+
+                visionStream.getVideoTracks()[0].onended = () => {
+                    stopLiveVision();
+                };
+
+                visionInterval = setInterval(captureAndSendFrame, 1500);
+                setTimeout(captureAndSendFrame, 500);
+
+                appendMessage('System', 'Live Vision active in High-Definition. JARVIS is watching your screen with crystal clarity.');
+            } catch (err) {
+                console.error('Failed to start Live Vision:', err);
+                stopLiveVision();
+            }
+        }
+
+        let isPipMinimized = false;
+        function togglePipMinimize() {
+            const body = document.getElementById('vision-pip-body');
+            isPipMinimized = !isPipMinimized;
+            if (body) body.style.display = isPipMinimized ? 'none' : 'block';
+        }
+
+        // Draggable Live Vision PiP
+        (function initPipDragging() {
+            window.addEventListener('DOMContentLoaded', () => {
+                const pip = document.getElementById('live-vision-pip');
+                const header = document.getElementById('vision-pip-header');
+                if (!pip || !header) return;
+
+                let isDragging = false, startX, startY, initialLeft, initialTop;
+
+                header.addEventListener('mousedown', (e) => {
+                    if (e.target.tagName === 'SPAN' && e.target.onclick) return;
+                    isDragging = true;
+                    startX = e.clientX;
+                    startY = e.clientY;
+                    const rect = pip.getBoundingClientRect();
+                    initialLeft = rect.left;
+                    initialTop = rect.top;
+                    pip.style.right = 'auto';
+                    pip.style.bottom = 'auto';
+                    pip.style.left = `${initialLeft}px`;
+                    pip.style.top = `${initialTop}px`;
+                });
+
+                document.addEventListener('mousemove', (e) => {
+                    if (!isDragging) return;
+                    const dx = e.clientX - startX;
+                    const dy = e.clientY - startY;
+                    pip.style.left = `${Math.max(10, Math.min(window.innerWidth - pip.offsetWidth - 10, initialLeft + dx))}px`;
+                    pip.style.top = `${Math.max(10, Math.min(window.innerHeight - pip.offsetHeight - 10, initialTop + dy))}px`;
+                });
+
+                document.addEventListener('mouseup', () => { isDragging = false; });
+            });
+        })();
+
+        function stopLiveVision() {
+            if (visionInterval) {
+                clearInterval(visionInterval);
+                visionInterval = null;
+            }
+            if (visionStream) {
+                visionStream.getTracks().forEach(track => track.stop());
+                visionStream = null;
+            }
+            if (visionVideo) visionVideo.srcObject = null;
+            if (visionPip) visionPip.style.display = 'none';
+            if (visionToggle) {
+                visionToggle.innerText = '👁️ Live Vision: OFF';
+                visionToggle.style.color = '#bf00ff';
+                visionToggle.style.borderColor = 'rgba(191,0,255,0.4)';
+                visionToggle.style.boxShadow = 'none';
+            }
+        }
+
+        async function captureAndSendFrame() {
+            if (!visionVideo || visionVideo.videoWidth === 0 || !visionStream) return;
+            try {
+                const targetWidth = Math.min(visionVideo.videoWidth || 1920, 1920);
+                const targetHeight = Math.min(visionVideo.videoHeight || 1080, 1080);
+                visionCanvas.width = targetWidth;
+                visionCanvas.height = targetHeight;
+                const ctx = visionCanvas.getContext('2d');
+                ctx.drawImage(visionVideo, 0, 0, visionCanvas.width, visionCanvas.height);
+                // 90% Quality JPEG for crystal-clear text, numbers and UI details
+                const base64Image = visionCanvas.toDataURL('image/jpeg', 0.90);
+
+                await fetch('http://localhost:3000/api/live-frame', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ image: base64Image })
+                });
+            } catch (e) {}
+        }
+
+        async function clearConversationContext() {
+            try {
+                const res = await fetch('http://localhost:3000/api/clear', { method: 'POST' });
+                const data = await res.json();
+                chatLog.innerHTML = '';
+                appendMessage('System', 'Context memory cleared. All persistent memories and learned actions remain intact.');
+            } catch (e) {}
+        }
+
+        // 2. Audio Logic
+        const audioControls = document.getElementById('audio-controls');
+        const pauseBtn = document.getElementById('pause-btn');
+
+        let echoSuppressionUntil = 0;
+
+        function playAudio(url, nextMode = 'WAKE') {
+            setVoiceMode('SPEAKING');
+            echoSuppressionUntil = Date.now() + 999999; // Suppress mic input during playback
+
+            // Abort recognition immediately to clear any internal Chromium audio buffers
+            if (recognition && isMicRunning) {
+                try { recognition.abort(); } catch (e) {}
+            }
+
+            arcReactor.classList.remove('listening');
+            arcReactor.classList.add('speaking');
+            statusText.innerText = "SPEAKING";
+            if (audioControls) audioControls.style.display = 'flex';
+            if (pauseBtn) pauseBtn.innerText = "⏸️ PAUSE";
+
+            const onPlaybackFinished = () => {
+                resetUI();
+                echoSuppressionUntil = Date.now() + 450; // 450ms acoustic grace period for room reverb
+                setVoiceMode(nextMode);
+            };
+
+            audioPlayer.src = 'http://localhost:3000' + url;
+            audioPlayer.onended = onPlaybackFinished;
+            audioPlayer.onerror = onPlaybackFinished;
+            audioPlayer.load();
+            audioPlayer.play().catch(e => {
+                console.error("Playback blocked:", e);
+                onPlaybackFinished();
+            });
+        }
+
+        function toggleAudioPause() {
+            if (audioPlayer.src) {
+                if (audioPlayer.paused) {
+                    audioPlayer.play();
+                    setVoiceMode('SPEAKING');
+                    arcReactor.classList.add('speaking');
+                    statusText.innerText = "SPEAKING";
+                    if (pauseBtn) pauseBtn.innerText = "⏸️ PAUSE";
+                } else {
+                    audioPlayer.pause();
+                    setVoiceMode('WAKE');
+                    arcReactor.classList.remove('speaking');
+                    statusText.innerText = "PAUSED";
+                    if (pauseBtn) pauseBtn.innerText = "▶️ RESUME";
+                }
+            }
+        }
+
+        function stopAudioPlayback() {
+            audioPlayer.pause();
+            audioPlayer.currentTime = 0;
+            if (audioControls) audioControls.style.display = 'none';
+            resetUI();
+            setVoiceMode('WAKE');
+        }
+
+        // 3. Unified Rock-Solid Speech Recognition Engine
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let recognition = null;
+        let voiceMode = 'WAKE'; // 'WAKE' | 'COMMAND' | 'SPEAKING' | 'MUTED'
+        let wakeWordEnabled = true;
+        let isMicRunning = false;
+        let commandTimeoutTimer = null;
+        let wakeTriggerCooldown = false;
+
+        function setVoiceMode(mode) {
+            voiceMode = mode;
+            if (mode === 'WAKE') {
+                arcReactor.classList.remove('listening', 'speaking');
+                if (audioPlayer.paused && statusText.innerText !== "THINKING") {
+                    statusText.innerText = wakeWordEnabled ? 'SAY "JARVIS" TO ACTIVATE' : 'SYSTEM ONLINE';
+                }
+                ensureMicRunning();
+            } else if (mode === 'COMMAND') {
+                arcReactor.classList.add('listening');
+                arcReactor.classList.remove('speaking');
+                statusText.innerText = "LISTENING...";
+                ensureMicRunning();
+                clearTimeout(commandTimeoutTimer);
+                commandTimeoutTimer = setTimeout(() => {
+                    if (voiceMode === 'COMMAND') {
+                        setVoiceMode('WAKE');
+                    }
+                }, 5000);
+            } else if (mode === 'SPEAKING') {
+                arcReactor.classList.remove('listening');
+                arcReactor.classList.add('speaking');
+                statusText.innerText = "SPEAKING";
+            }
+        }
+
+        function cleanSpeechTranscript(raw) {
+            if (!raw) return '';
+            let text = raw.trim();
+            const replacements = [
+                [/\bviolating playlists?\b/gi, 'vibe coding playlist'],
+                [/\bviolating\b/gi, 'vibing'],
+                [/\bvibing coding\b/gi, 'vibe coding'],
+                [/\bis not vibing\b/gi, "it's not vibing"],
+                [/\bis not vibrating\b/gi, "it's not vibing"],
+                [/\byou didn't do any\b/gi, "you didn't do anything"],
+                [/\byou didnt do any\b/gi, "you didn't do anything"],
+                [/\bcoading\b/gi, 'coding'],
+                [/\bspottify\b/gi, 'Spotify']
+            ];
+            for (const [pattern, repl] of replacements) {
+                text = text.replace(pattern, repl);
+            }
+            return text;
+        }
+
+        function initSpeechRecognition() {
+            if (!SpeechRecognition) {
+                const btn = document.getElementById('wake-toggle');
+                if (btn) { btn.innerText = 'Wake Word: UNSUPPORTED'; btn.disabled = true; }
+                return;
+            }
+
+            // Activate hardware acoustic echo cancellation & noise suppression
+            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && !window._micStream) {
+                navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true
+                    }
+                }).then(stream => { window._micStream = stream; }).catch(() => {});
+            }
+
+            recognition = new SpeechRecognition();
+            recognition.continuous = true;
+            recognition.interimResults = true;
+            recognition.maxAlternatives = 3;
+            recognition.lang = 'en-US';
+
+            recognition.onstart = () => {
+                isMicRunning = true;
+                console.log("[Voice]: Mic active with DSP, mode =", voiceMode);
+            };
+
+            let speechSilenceTimer = null;
+
+            recognition.onresult = (event) => {
+                if (voiceMode === 'SPEAKING' || !audioPlayer.paused || Date.now() < echoSuppressionUntil) {
+                    return; // Ignore speech while JARVIS is speaking or during acoustic reverb suppression
+                }
+
+                // Accumulate all chunks across multi-part continuous speech
+                let fullTranscript = '';
+                let isFinal = false;
+
+                for (let i = 0; i < event.results.length; i++) {
+                    const res = event.results[i];
+                    if (res && res[0]) {
+                        fullTranscript += res[0].transcript + ' ';
+                    }
+                    if (res.isFinal) isFinal = true;
+                }
+                fullTranscript = cleanSpeechTranscript(fullTranscript);
+                if (!fullTranscript) return;
+
+                // Direct instant playback controls (works in any mode)
+                if (/^(?:pause|pause reading|hold on)$/i.test(fullTranscript)) {
+                    toggleAudioPause();
+                    return;
+                }
+                if (/^(?:resume|continue|keep reading|unpause)$/i.test(fullTranscript)) {
+                    if (audioPlayer.paused) toggleAudioPause();
+                    return;
+                }
+                if (/^(?:stop|stop reading|shut up|be quiet|silence|shh)$/i.test(fullTranscript)) {
+                    stopAudioPlayback();
+                    return;
+                }
+
+                if (voiceMode === 'WAKE') {
+                    if (wakeTriggerCooldown) return;
+                    const match = fullTranscript.match(/\b(?:jarvis|hey jarvis|ian|computer)\b[,:.!]?\s*(.*)/i);
+                    if (match) {
+                        let command = match[1].trim().replace(/^[\s.,!?;:]+|[\s.,!?;:]+$/g, '');
+                        if (!/[a-zA-Z0-9]/.test(command)) command = '';
+
+                        // Give live visual feedback that speech is being received
+                        statusText.innerText = command ? `HEARD: "${command}"` : 'HEARD: "JARVIS"';
+
+                        if (isFinal) {
+                            if (command) {
+                                // Debounce dispatch — wait 1500ms after the last recognized word
+                                // so multi-word commands ("play random coding music") aren't
+                                // cut at the first isFinal boundary ("play random").
+                                clearTimeout(speechSilenceTimer);
+                                speechSilenceTimer = setTimeout(() => {
+                                    if (voiceMode === 'WAKE' && command) {
+                                        wakeTriggerCooldown = true;
+                                        setTimeout(() => { wakeTriggerCooldown = false; }, 2000);
+                                        appendMessage('User', command);
+                                        sendToJarvis(command);
+                                    }
+                                }, 1500);
+                            } else {
+                                wakeTriggerCooldown = true;
+                                setTimeout(() => { wakeTriggerCooldown = false; }, 2000);
+                                handleWakeAck();
+                            }
+                        } else if (command) {
+                            // User is speaking a continuous thought after wake word
+                            clearTimeout(speechSilenceTimer);
+                            speechSilenceTimer = setTimeout(() => {
+                                if (voiceMode === 'WAKE' && command) {
+                                    wakeTriggerCooldown = true;
+                                    setTimeout(() => { wakeTriggerCooldown = false; }, 2000);
+                                    appendMessage('User', command);
+                                    sendToJarvis(command);
+                                }
+                            }, 2200);
+                        }
+                        return;
+                    }
+                } else if (voiceMode === 'COMMAND') {
+                    // Reset the silence timeout on EVERY spoken word so sentences are never cut off prematurely
+                    clearTimeout(commandTimeoutTimer);
+                    statusText.innerText = `HEARD: "${fullTranscript}"`;
+
+                    const cleanText = fullTranscript.replace(/\b(?:jarvis|hey jarvis|ian|computer)\b[,:.!]?\s*/i, '').trim();
+
+                    if (cleanText) {
+                        clearTimeout(speechSilenceTimer);
+                        // Debounce by 1500ms on final chunk or 2500ms on interim
+                        const waitTime = isFinal ? 1500 : 2500;
+                        speechSilenceTimer = setTimeout(() => {
+                            if (voiceMode === 'COMMAND' && cleanText) {
+                                setVoiceMode('WAKE');
+                                appendMessage('User', cleanText);
+                                sendToJarvis(cleanText);
+                            }
+                        }, waitTime);
+                    }
+                }
+            };
+
+            recognition.onerror = (e) => {
+                console.log("[Voice]: Event error:", e.error);
+                if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+                    wakeWordEnabled = false;
+                    const btn = document.getElementById('wake-toggle');
+                    if (btn) btn.innerText = 'Wake Word: OFF';
+                    statusText.innerText = 'CLICK MIC TO ENABLE AUDIO';
+                }
+            };
+
+            recognition.onend = () => {
+                isMicRunning = false;
+                if (wakeWordEnabled && voiceMode !== 'SPEAKING') {
+                    setTimeout(ensureMicRunning, 200);
+                }
+            };
+
+            ensureMicRunning();
+        }
+
+        function ensureMicRunning() {
+            if (!recognition || isMicRunning || !wakeWordEnabled || voiceMode === 'SPEAKING') return;
+            try {
+                recognition.start();
+            } catch (e) {
+                // Ignore if already started
+            }
+        }
+
+        function toggleListening() {
+            if (!audioPlayer.paused) {
+                audioPlayer.pause();
+                audioPlayer.currentTime = 0;
+                resetUI();
+                setVoiceMode('WAKE');
+                return;
+            }
+
+            if (!recognition) {
+                initSpeechRecognition();
+            }
+
+            if (voiceMode === 'COMMAND') {
+                setVoiceMode('WAKE');
+            } else {
+                setVoiceMode('COMMAND');
+            }
+        }
+
+        async function handleWakeAck() {
+            try {
+                const res = await fetch('http://localhost:3000/api/wake-ack');
+                const data = await res.json();
+                appendMessage('JARVIS', data.text);
+                if (data.audioUrl) {
+                    playAudio(data.audioUrl, 'COMMAND');
+                } else {
+                    setVoiceMode('COMMAND');
+                }
+            } catch (e) {
+                setVoiceMode('COMMAND');
+            }
+        }
+
+        function toggleWakeMode() {
+            wakeWordEnabled = !wakeWordEnabled;
+            const btn = document.getElementById('wake-toggle');
+            if (btn) btn.innerText = wakeWordEnabled ? 'Wake Word: ON' : 'Wake Word: OFF';
+            if (wakeWordEnabled) {
+                setVoiceMode('WAKE');
+            } else {
+                setVoiceMode('MUTED');
+                if (recognition && isMicRunning) {
+                    try { recognition.stop(); } catch (e) {}
+                }
+                if (audioPlayer.paused) statusText.innerText = 'SYSTEM ONLINE';
+            }
+        }
+
+        // Initialize voice on start and unlock on first user click
+        initSpeechRecognition();
+        document.addEventListener('click', () => {
+            if (wakeWordEnabled && !isMicRunning && voiceMode !== 'SPEAKING') {
+                ensureMicRunning();
+            }
+        }, { once: false });
+
+        function appendMessage(sender, text) {
+            const msgDiv = document.createElement('div');
+            msgDiv.className = `message ${sender.toLowerCase()}`;
+            msgDiv.innerHTML = `<strong>${sender}:</strong> ${text.replace(/\*\*/g, '')}`;
+            chatLog.appendChild(msgDiv);
+            chatLog.scrollTop = chatLog.scrollHeight;
+        }
+
+        function appendWeatherCard(weather) {
+            const card = document.createElement('div');
+            card.className = 'weather-card';
+            const forecast = weather.forecast.map(day => `
+                <div class="weather-day">
+                    <strong>${day.date}</strong>
+                    <span>${day.condition}</span>
+                    <span>${day.high} / ${day.low}</span>
+                    <span>Rain ${day.rain}</span>
+                </div>`).join('');
+            card.innerHTML = `
+                <div class="weather-current">
+                    <span class="weather-location">${weather.location}</span>
+                    <span class="weather-temperature">${weather.current.temperature}</span>
+                </div>
+                <div class="weather-details">${weather.current.condition} | Humidity ${weather.current.humidity} | Wind ${weather.current.wind}<br>Updated ${weather.current.updated}</div>
+                <div class="weather-forecast">${forecast}</div>
+                <a class="weather-source" href="${weather.source}" target="_blank" rel="noopener">Live weather source</a>`;
+            chatLog.appendChild(card);
+            chatLog.scrollTop = chatLog.scrollHeight;
+        }
+
+        function appendScreenshotCard(url, filePath) {
+            const card = document.createElement('div');
+            card.className = 'screenshot-card';
+            const image = document.createElement('img');
+            image.src = 'http://localhost:3000' + url;
+            image.alt = 'Latest JARVIS screenshot';
+            image.onclick = teachElement;
+            card.innerHTML = '<strong>SCREEN CAPTURE</strong>';
+            card.appendChild(image);
+            if (filePath) {
+                const pathText = document.createElement('span');
+                pathText.className = 'screenshot-path';
+                pathText.textContent = 'Saved to: ' + filePath;
+                card.appendChild(pathText);
+            }
+            chatLog.appendChild(card);
+            chatLog.scrollTop = chatLog.scrollHeight;
+        }
+
+        function resetUI() {
+            arcReactor.classList.remove('listening', 'speaking');
+            if (audioControls) audioControls.style.display = 'none';
+            if (pauseBtn) pauseBtn.innerText = "⏸️ PAUSE";
+            setVoiceMode('WAKE');
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && document.activeElement !== textInput) {
+                e.preventDefault();
+                if (!audioPlayer.paused || statusText.innerText === 'PAUSED') {
+                    toggleAudioPause();
+                } else {
+                    toggleListening();
+                }
+            }
+        });
+
+        async function sendToJarvis(text) {
+            statusText.innerText = "THINKING";
+            try {
+                const response = await fetch('http://localhost:3000/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: text })
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({ error: "Unknown Server Error" }));
+                    throw new Error(errorData.error || `HTTP ${response.status}`);
+                }
+
+                const data = await response.json();
+                appendMessage('JARVIS', data.text);
+                if (data.weatherCard) appendWeatherCard(data.weatherCard);
+                if (data.screenshotUrl) appendScreenshotCard(data.screenshotUrl, data.screenshotPath);
+
+                if (data.audioUrl) playAudio(data.audioUrl);
+                else resetUI();
+            } catch (error) {
+                console.error("API Error:", error);
+                appendMessage('System', `Error: ${error.message}`);
+                resetUI();
+            }
+        }
+
+        // Brain Inspector Logic
+        let currentBrainData = { profile: {}, skills: [], rules: [], facts: [] };
+        let activeBrainTab = 'facts';
+
+        function openBrainInspector() {
+            document.getElementById('brain-modal').style.display = 'flex';
+            loadBrainData();
+        }
+
+        function closeBrainInspector() {
+            document.getElementById('brain-modal').style.display = 'none';
+        }
+
+        function switchBrainTab(tab) {
+            activeBrainTab = tab;
+            document.querySelectorAll('.brain-tab-btn').forEach(btn => {
+                btn.style.color = '#888';
+                btn.style.borderColor = '#333';
+            });
+            const activeBtn = document.getElementById(`tab-${tab}`);
+            if (activeBtn) {
+                activeBtn.style.color = '#00e5ff';
+                activeBtn.style.borderColor = '#00e5ff';
+            }
+            renderBrainContent();
+        }
+
+        async function loadBrainData() {
+            try {
+                const res = await fetch('http://localhost:3000/api/brain');
+                if (res.ok) {
+                    currentBrainData = await res.json();
+                    document.getElementById('brain-stats').innerText = 
+                        `Facts: ${currentBrainData.facts.length} | Skills: ${currentBrainData.skills.length} | Rules: ${currentBrainData.rules.length}`;
+                    renderBrainContent();
+                }
+            } catch (e) {
+                console.error("Failed to load brain data:", e);
+            }
+        }
+
+        function renderBrainContent() {
+            const container = document.getElementById('brain-tab-content');
+            container.innerHTML = '';
+
+            if (activeBrainTab === 'facts') {
+                if (currentBrainData.profile && (currentBrainData.profile.name || currentBrainData.profile.notes)) {
+                    const profCard = document.createElement('div');
+                    profCard.style.cssText = 'background:rgba(0,229,255,0.06); border:1px solid rgba(0,229,255,0.3); border-radius:8px; padding:10px; margin-bottom:6px;';
+                    profCard.innerHTML = `<div style="font-weight:bold; color:#00e5ff; font-size:0.85rem; margin-bottom:4px;">👤 USER IDENTITY PROFILE</div>
+                        <div style="font-size:0.85rem; color:#eee;">${currentBrainData.profile.name ? `Name: <strong>${currentBrainData.profile.name}</strong>` : ''}</div>
+                        ${currentBrainData.profile.notes ? `<div style="font-size:0.8rem; color:#aaa; margin-top:2px;">${currentBrainData.profile.notes.join('; ')}</div>` : ''}`;
+                    container.appendChild(profCard);
+                }
+
+                if (currentBrainData.facts.length === 0) {
+                    container.innerHTML += '<div style="color:#666; text-align:center; padding:20px;">No remembered facts yet. Tell JARVIS something or use "remember_fact".</div>';
+                } else {
+                    currentBrainData.facts.slice().reverse().forEach(fact => {
+                        const card = document.createElement('div');
+                        card.style.cssText = 'background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.1); border-radius:8px; padding:10px; display:flex; justify-content:space-between; align-items:flex-start; gap:8px;';
+                        const text = fact.args?.fact || fact.outcome || fact.capturedFromInput || fact.toolName;
+                        const topic = fact.args?.topic || fact.toolName || 'fact';
+                        card.innerHTML = `
+                            <div style="flex:1;">
+                                <span style="font-size:0.75rem; color:#00e5ff; background:rgba(0,229,255,0.1); padding:2px 6px; border-radius:4px; margin-right:6px;">${topic.toUpperCase()}</span>
+                                <span style="font-size:0.85rem; color:#eee;">${text}</span>
+                                <div style="font-size:0.7rem; color:#666; margin-top:4px;">${new Date(fact.timestamp).toLocaleString()}</div>
+                            </div>
+                            <button onclick="deleteBrainItem('fact', '${fact.id}')" style="background:none; border:none; color:#ff0055; cursor:pointer; font-size:0.9rem;">🗑️</button>
+                        `;
+                        container.appendChild(card);
+                    });
+                }
+            } else if (activeBrainTab === 'skills') {
+                if (currentBrainData.skills.length === 0) {
+                    container.innerHTML = '<div style="color:#666; text-align:center; padding:20px;">No custom skills learned yet. Ask JARVIS: "learn skill morning routine: open spotify and play lofi, open chrome"</div>';
+                } else {
+                    currentBrainData.skills.forEach(skill => {
+                        const card = document.createElement('div');
+                        card.style.cssText = 'background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.1); border-radius:8px; padding:10px; display:flex; justify-content:space-between; align-items:flex-start; gap:8px;';
+                        card.innerHTML = `
+                            <div style="flex:1;">
+                                <div style="font-weight:bold; color:#00ffcc; font-size:0.9rem;">${skill.name}</div>
+                                <div style="font-size:0.8rem; color:#aaa; margin-top:2px;">${skill.description}</div>
+                                <div style="font-size:0.75rem; color:#888; margin-top:6px;"><strong>${skill.steps.length} Steps:</strong> ${skill.steps.map(s => s.tool).join(' ➔ ')}</div>
+                            </div>
+                            <div style="display:flex; gap:6px;">
+                                <button onclick="sendToJarvis('run skill ${skill.name}'); closeBrainInspector();" style="background:#111; color:#00ffcc; border:1px solid #00ffcc; border-radius:4px; padding:3px 8px; cursor:pointer; font-size:0.75rem;">▶ Run</button>
+                                <button onclick="deleteBrainItem('skill', '${skill.id}')" style="background:none; border:none; color:#ff0055; cursor:pointer; font-size:0.9rem;">🗑️</button>
+                            </div>
+                        `;
+                        container.appendChild(card);
+                    });
+                }
+            } else if (activeBrainTab === 'rules') {
+                if (currentBrainData.rules.length === 0) {
+                    container.innerHTML = '<div style="color:#666; text-align:center; padding:20px;">No learned rules yet. Say: "JARVIS, always use TypeScript" or "Never delete files without asking"</div>';
+                } else {
+                    currentBrainData.rules.forEach(rule => {
+                        const card = document.createElement('div');
+                        card.style.cssText = 'background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.1); border-radius:8px; padding:10px; display:flex; justify-content:space-between; align-items:flex-start; gap:8px;';
+                        card.innerHTML = `
+                            <div style="flex:1;">
+                                <span style="font-size:0.75rem; color:#ffaa00; background:rgba(255,170,0,0.1); padding:2px 6px; border-radius:4px; margin-right:6px;">${(rule.category || 'general').toUpperCase()}</span>
+                                <span style="font-size:0.85rem; color:#eee;">${rule.rule}</span>
+                            </div>
+                            <button onclick="deleteBrainItem('rule', '${rule.id}')" style="background:none; border:none; color:#ff0055; cursor:pointer; font-size:0.9rem;">🗑️</button>
+                        `;
+                        container.appendChild(card);
+                    });
+                }
+            }
+        }
+
+        async function deleteBrainItem(type, id) {
+            try {
+                const res = await fetch(`http://localhost:3000/api/brain/${type}/${id}`, { method: 'DELETE' });
+                if (res.ok) {
+                    loadBrainData();
+                }
+            } catch (e) {
+                console.error("Failed to delete memory item:", e);
+            }
+        }
+    </script>
+</body>
+</html>

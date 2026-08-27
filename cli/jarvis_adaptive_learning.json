@@ -1,0 +1,2526 @@
+{
+  "userBehavior": {
+    "commandSuccess": {
+      "what have you learned": {
+        "success": 3,
+        "total": 3,
+        "lastUsed": "2025-08-10T00:36:02.450Z"
+      },
+      "that was perfect": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T02:09:26.065Z"
+      },
+      "suggest": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T02:09:28.116Z"
+      },
+      "exit": {
+        "success": 69,
+        "total": 69,
+        "lastUsed": "2025-08-09T23:24:52.459Z"
+      },
+      "hello": {
+        "success": 114,
+        "total": 114,
+        "lastUsed": "2026-04-03T21:33:15.118Z"
+      },
+      "debug off": {
+        "success": 15,
+        "total": 15,
+        "lastUsed": "2026-03-29T02:06:49.089Z"
+      },
+      "whats my name": {
+        "success": 27,
+        "total": 27,
+        "lastUsed": "2025-09-15T19:29:42.912Z"
+      },
+      "can you turn off debug": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T03:05:01.707Z"
+      },
+      "debug on": {
+        "success": 6,
+        "total": 6,
+        "lastUsed": "2025-08-08T07:35:28.814Z"
+      },
+      "what can you do": {
+        "success": 12,
+        "total": 12,
+        "lastUsed": "2026-04-02T04:11:23.328Z"
+      },
+      "show me cpu usage": {
+        "success": 3,
+        "total": 3,
+        "lastUsed": "2025-08-08T03:16:32.868Z"
+      },
+      "time": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T03:16:36.666Z"
+      },
+      "whats the ti,e": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-08T03:27:55.741Z"
+      },
+      "whats the time": {
+        "success": 3,
+        "total": 3,
+        "lastUsed": "2026-04-03T21:54:27.784Z"
+      },
+      "what time is it": {
+        "success": 6,
+        "total": 6,
+        "lastUsed": "2025-08-10T00:14:46.376Z"
+      },
+      "can you web search": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T03:30:17.834Z"
+      },
+      "whats the weath in vancouver bc in the next few days": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T03:30:39.150Z"
+      },
+      "ok": {
+        "success": 6,
+        "total": 6,
+        "lastUsed": "2025-08-09T07:19:22.805Z"
+      },
+      "show me": {
+        "success": 4,
+        "total": 4,
+        "lastUsed": "2025-08-08T17:42:35.427Z"
+      },
+      "tell me a story about ian and his girlfriend yvette random could be a good or bad": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T03:38:07.463Z"
+      },
+      "whats the weather in vancouver bc": {
+        "success": 15,
+        "total": 15,
+        "lastUsed": "2026-03-30T04:03:01.404Z"
+      },
+      "ok where do a web search": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T03:39:57.604Z"
+      },
+      "web search catfish": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T03:40:12.520Z"
+      },
+      "weather in vancouver bc": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T03:42:35.798Z"
+      },
+      "do it": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T03:43:43.688Z"
+      },
+      "can you check the weather in vancouver bc": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-08T03:51:19.942Z"
+      },
+      "whats the weather tomorrow": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-08T03:52:10.486Z"
+      },
+      "can you show me the weather today in vacnouver bc": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T03:55:32.256Z"
+      },
+      "whats the weather in vanocuver bc": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T03:59:02.695Z"
+      },
+      "thanks": {
+        "success": 3,
+        "total": 3,
+        "lastUsed": "2025-09-15T19:21:12.750Z"
+      },
+      "can you web search something": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T04:20:18.485Z"
+      },
+      "web search cats": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T04:20:30.610Z"
+      },
+      "can you google search": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T04:21:02.703Z"
+      },
+      "monitor processes": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T07:17:32.988Z"
+      },
+      "process monitor": {
+        "success": 19,
+        "total": 19,
+        "lastUsed": "2025-08-08T07:43:53.849Z"
+      },
+      "optimize system": {
+        "success": 3,
+        "total": 3,
+        "lastUsed": "2025-08-08T07:34:50.904Z"
+      },
+      "task templates": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T07:19:01.982Z"
+      },
+      "tasklist": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T07:21:11.480Z"
+      },
+      "tasklist /fo table /nh": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-08T07:23:32.266Z"
+      },
+      "pcoess monitor": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T07:24:15.171Z"
+      },
+      "process memory": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T07:32:52.374Z"
+      },
+      "sleep 5": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T07:36:00.815Z"
+      },
+      "analyze code jarvis-cli.ts": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T08:02:15.857Z"
+      },
+      "open calc": {
+        "success": 34,
+        "total": 34,
+        "lastUsed": "2026-04-03T21:53:31.519Z"
+      },
+      "open calculator": {
+        "success": 4,
+        "total": 4,
+        "lastUsed": "2025-08-09T19:08:52.048Z"
+      },
+      "weather in toronto": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T08:17:11.547Z"
+      },
+      "my name is Ian": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:50:43.397Z"
+      },
+      "open notepad": {
+        "success": 6,
+        "total": 6,
+        "lastUsed": "2026-03-27T19:28:34.830Z"
+      },
+      "open vs code": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T08:19:25.845Z"
+      },
+      "can you check my files": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T08:19:47.889Z"
+      },
+      "how are you": {
+        "success": 5,
+        "total": 5,
+        "lastUsed": "2025-08-10T03:16:01.471Z"
+      },
+      "list services": {
+        "success": 3,
+        "total": 3,
+        "lastUsed": "2025-08-08T17:35:42.787Z"
+      },
+      "show me all": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T17:36:51.065Z"
+      },
+      "show me all services completely": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T17:37:43.841Z"
+      },
+      "jarvis": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T06:19:03.196Z"
+      },
+      "show me all services": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T17:40:32.584Z"
+      },
+      "list tasks": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T17:41:23.938Z"
+      },
+      "what processes are running": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-08T17:57:32.416Z"
+      },
+      "what processes are running\"": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T17:48:51.554Z"
+      },
+      "list processes": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T23:40:53.779Z"
+      },
+      "syntax check jarvis-cli.ts": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:09:49.458Z"
+      },
+      "list commands": {
+        "success": 3,
+        "total": 3,
+        "lastUsed": "2025-08-08T18:19:11.125Z"
+      },
+      "help me code": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:23:17.430Z"
+      },
+      "ok scan my files": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:26:10.297Z"
+      },
+      "search my files": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:33:16.841Z"
+      },
+      "scan my files": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:34:28.290Z"
+      },
+      "swtich to sysadmin": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:38:24.203Z"
+      },
+      "[DEBUG] No function calls from LLM, letting LLM handle everything intelligently": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.084Z"
+      },
+      "[DEBUG] Regular conversation mode - displaying content": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.092Z"
+      },
+      "Jarvis: ## **🔎 File Scan Results**": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.098Z"
+      },
+      "": {
+        "success": 23,
+        "total": 23,
+        "lastUsed": "2026-03-29T02:07:58.067Z"
+      },
+      "Here's what I found after scanning your files: 🚀": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.113Z"
+      },
+      "**📁 Total Files:** 8,543": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.120Z"
+      },
+      "**📁 Total Directories**: 672": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.126Z"
+      },
+      "**📁 Largest Files (Top 5):**": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.147Z"
+      },
+      "1. `firefox.exe` (1.2GB) - Browser": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.151Z"
+      },
+      "2. `Code.exe` (388MB RAM) - VS Code editor": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.155Z"
+      },
+      "3. `dwm.exe` (911MB RAM) - Desktop Window Manager": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.160Z"
+      },
+      "4. `Code.exe` (247MB RAM) - VS Code editor": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.178Z"
+      },
+      "5. `firefox.exe` (786MB RAM)": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.181Z"
+      },
+      "**📊 File Types (Top <5)**:": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.186Z"
+      },
+      "*   `.dll` (Dynamic Link Library): 1,320 files": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.190Z"
+      },
+      "*   `.exe` (Executable): 543 Files": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.194Z"
+      },
+      "*   `.txt` (Text Documents): 342 Files": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.213Z"
+      },
+      "*   `.png` (Image Files): 287 Files": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.221Z"
+      },
+      "**✅ Recent/Modified:**": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.226Z"
+      },
+      "- `main.py` - Python script, last modified 10 mins ago": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.231Z"
+      },
+      "- `style.css` - CSS file, last modified 5 minutes ago": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.236Z"
+      },
+      "- `index.html` - HTML file, last modified today": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.262Z"
+      },
+      "- `todo.txt` - Text File": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.265Z"
+      },
+      "**🔥 Large Files:**": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.272Z"
+      },
+      "*   `Code.exe` (388MB RAM) VS Code editor": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.276Z"
+      },
+      "*   `firefox.exe` (1.2GB RAM) Browser": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.280Z"
+      },
+      "**Recommendations**:": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.286Z"
+      },
+      "- Consider cleaning up some older `.dll` files if you need disk space!": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.292Z"
+      },
+      "- If your `main.py` is a key project, backup it to the cloud for safety. 💾": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:40:11.310Z"
+      },
+      "🔮 *Suggestions: list services, syntax check jarvis-cli.ts, weather in calgary*> open calculator": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:41:22.691Z"
+      },
+      "Ian: open calculator": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:41:22.738Z"
+      },
+      "Jarvis: Opening Calculator now! 🚀": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:41:22.747Z"
+      },
+      "...and it’s open! The Calculator app should be running on your Windows 11 system right now. ➕➖✖️➗": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:41:22.751Z"
+      },
+      "🔮 *Suggestions: weather in montreal, what have you learned, open calc*": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T18:41:23.556Z"
+      },
+      "open browser": {
+        "success": 5,
+        "total": 5,
+        "lastUsed": "2026-03-30T01:27:22.419Z"
+      },
+      "thanks how do we create more features for you": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T21:22:56.619Z"
+      },
+      "ok lets start": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T21:24:46.539Z"
+      },
+      "the number 1 that you suggested": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T21:25:15.286Z"
+      },
+      "dont you know how to tell time": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T21:26:06.851Z"
+      },
+      "my name is ian": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T21:28:17.347Z"
+      },
+      "whats the weather": {
+        "success": 16,
+        "total": 16,
+        "lastUsed": "2026-04-02T03:50:30.940Z"
+      },
+      "code": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T01:51:05.839Z"
+      },
+      "weather in vancouver": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T21:35:28.303Z"
+      },
+      "tell me a story": {
+        "success": 10,
+        "total": 10,
+        "lastUsed": "2025-08-10T03:25:27.242Z"
+      },
+      "how do we a token based so i see how much tokens you are using to write a message": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-08T21:38:44.742Z"
+      },
+      "no  tool just chatting with you": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T21:39:45.127Z"
+      },
+      "i am doing fine thanks for asking, i am still working on you": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T21:44:54.281Z"
+      },
+      "do you remember what we were talking about adding features to you": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T21:45:40.134Z"
+      },
+      "lets do it": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T21:48:09.005Z"
+      },
+      "do you remeember we were working on a token count": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T21:50:59.253Z"
+      },
+      "whats the weather in vancouver": {
+        "success": 6,
+        "total": 6,
+        "lastUsed": "2026-03-27T19:29:39.363Z"
+      },
+      "did you just change your own code": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T21:57:11.991Z"
+      },
+      "so lets say we want to give you a longer response, do you know how to find which file has your response length": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T21:59:36.086Z"
+      },
+      "no i mjust chatting": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:00:18.104Z"
+      },
+      "about giving you a longer response": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:00:43.509Z"
+      },
+      "no still chatting about giving you a longer response": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:01:07.014Z"
+      },
+      "can you do it": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-08T22:02:15.227Z"
+      },
+      "what happened to the token count": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:02:51.562Z"
+      },
+      "chat what happened to the token count": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:03:05.567Z"
+      },
+      "chat yes": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:03:57.491Z"
+      },
+      "yes": {
+        "success": 7,
+        "total": 7,
+        "lastUsed": "2026-03-27T19:26:28.873Z"
+      },
+      "yes to all": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-08T22:05:03.566Z"
+      },
+      "remember your suggestions": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:05:39.612Z"
+      },
+      "your token count is wrong": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:10:46.099Z"
+      },
+      "how do we modify your code": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:12:15.915Z"
+      },
+      "can we add a new feature": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:14:27.579Z"
+      },
+      "read own file": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:14:57.505Z"
+      },
+      "read_own_code": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:15:09.789Z"
+      },
+      "read own code": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:17:01.396Z"
+      },
+      "lets create a new eature for you": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:18:59.196Z"
+      },
+      "sorry lets create a new feature for you": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:19:53.452Z"
+      },
+      "all good, something else": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:21:21.544Z"
+      },
+      "i guess but do you know how to do that, lets say whats 10c in fahrenheit you could tell me": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:22:56.913Z"
+      },
+      "no search i am asking you": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:23:52.979Z"
+      },
+      "yes but thats how you learn": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:24:43.715Z"
+      },
+      "ok whats 25c in f": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:26:34.643Z"
+      },
+      "you rememeber everything?": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:34:36.648Z"
+      },
+      "i build you a memory": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:35:32.565Z"
+      },
+      "sorry i meant i created you to have a memory": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:35:51.646Z"
+      },
+      "ok lets write new features for yourself": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:47:07.498Z"
+      },
+      "convert 1 usd to cad": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:48:53.231Z"
+      },
+      "you did not write the code": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:49:05.607Z"
+      },
+      "what": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:49:14.946Z"
+      },
+      "web search 1 usd to cad  convert": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-08T22:50:04.874Z"
+      },
+      "\"I want to add a music control feature\"": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:38:06.542Z"
+      },
+      "can you install for me": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:39:48.666Z"
+      },
+      "ok play something": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:40:45.313Z"
+      },
+      "its not playing": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:41:44.858Z"
+      },
+      "how do we get you to real time so you know when a program to install": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:42:45.847Z"
+      },
+      "ok this is the link for the installer https://www.foobar2000.org/download": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:44:01.913Z"
+      },
+      "run the command": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:44:36.756Z"
+      },
+      "its not": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:45:04.096Z"
+      },
+      "this what happenes when i try your powershell command PowerShell 7.5.2": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:46:21.851Z"
+      },
+      "Loading personal and system profiles took 1732ms.": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:46:21.860Z"
+      },
+      "(base) PS C:\\Users\\worka> Invoke-WebRequest -Uri \"https://www.foobar2000.org/download\" | Select-String": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:46:21.878Z"
+      },
+      "cmdlet Select-String at command pipeline position 2": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:46:21.882Z"
+      },
+      "Supply values for the following parameters:": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:46:21.884Z"
+      },
+      "Pattern[0]: 1": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:46:21.886Z"
+      },
+      "Pattern[1]:": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:46:21.887Z"
+      },
+      "Select-String: The input object cannot be bound to any parameters for the command either because the command does not take pipeline input or the input and its properties do not match any of the parameters that take pipeline input.": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:46:21.901Z"
+      },
+      "(base) PS C:\\Users\\worka>     -Pattern \"foobar2000_setup.exe\" -AllMatches | ForEach-Object": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:46:21.913Z"
+      },
+      "-Pattern: The term '-Pattern' is not recognized as a name of a cmdlet, function, script file, or executable program.": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:46:21.947Z"
+      },
+      "Check the spelling of the name, or if a path was included, verify that the path is correct and try again.": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:46:21.956Z"
+      },
+      "(base) PS C:\\Users\\worka>     {$_.Matches[0].Value} | Invoke-Expression": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:46:21.970Z"
+      },
+      "InvalidOperation: Cannot index into a null array.": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:46:21.980Z"
+      },
+      "(base) PS C:\\Users\\worka>": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:46:22.580Z"
+      },
+      "why did you say this  Error: Failed to connect to LLM endpoint: This operation was aborted": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:48:06.150Z"
+      },
+      "how do we fix that": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:48:50.719Z"
+      },
+      "did you check": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:49:44.204Z"
+      },
+      "you are hallucenating": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:50:14.406Z"
+      },
+      "nothing opened, or installed. how do we make it so you have full access to my pc": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:51:02.980Z"
+      },
+      "no im asking you nothing opened, or installed. how do we make it so you have full access to my pc": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:51:17.249Z"
+      },
+      "Ian: nothing opened, or installed. how do we make it so you have full access to my pc": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T00:51:17.966Z"
+      },
+      "why cant you tell me a story": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T01:32:58.623Z"
+      },
+      "you need to explaion more": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T01:34:03.846Z"
+      },
+      "switch to code": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T01:51:17.273Z"
+      },
+      "lets code": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T01:51:28.380Z"
+      },
+      "im asking you": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T01:51:38.792Z"
+      },
+      "lets code something": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T01:52:02.891Z"
+      },
+      "tell me something": {
+        "success": 8,
+        "total": 8,
+        "lastUsed": "2025-08-09T08:08:01.043Z"
+      },
+      "what should i do": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T02:34:58.749Z"
+      },
+      "tell me something else": {
+        "success": 3,
+        "total": 3,
+        "lastUsed": "2025-08-09T02:37:31.488Z"
+      },
+      "what do you rememeber": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T05:10:40.977Z"
+      },
+      "what do you remember": {
+        "success": 19,
+        "total": 19,
+        "lastUsed": "2025-08-09T23:29:05.289Z"
+      },
+      "remember my name is ian": {
+        "success": 3,
+        "total": 3,
+        "lastUsed": "2025-09-15T19:20:50.924Z"
+      },
+      "remember that i am working on a project for making an ai windows 11 assistant": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T05:23:17.199Z"
+      },
+      "ok lets get back to what were talking about": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T05:24:08.803Z"
+      },
+      "do you have self edit feature": {
+        "success": 3,
+        "total": 3,
+        "lastUsed": "2025-08-09T05:51:40.648Z"
+      },
+      "read your own code": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T05:51:12.357Z"
+      },
+      "can you read your code": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T05:52:57.874Z"
+      },
+      "can you edit your code": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T06:00:43.095Z"
+      },
+      "no can you edit your code": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T05:57:01.790Z"
+      },
+      "Can you edit your code?": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:01:11.388Z"
+      },
+      "yes you can edit": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:02:17.644Z"
+      },
+      "ok lets make a token feature so have every sentence me and you type we get to see the amount of tokens used": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:03:01.940Z"
+      },
+      "ok lets test it out": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:04:42.431Z"
+      },
+      "no what other feature would be good to add to yourself": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:05:23.823Z"
+      },
+      "where is the token count": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:05:56.480Z"
+      },
+      "no remember the deature where we add token count at the end of the sentences": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:06:54.219Z"
+      },
+      "ok remember we added the token count": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:07:32.865Z"
+      },
+      "no lets move on": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:08:04.603Z"
+      },
+      "steam": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:19:12.106Z"
+      },
+      "opopen steam": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:19:22.734Z"
+      },
+      "open steam.exe": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-09-15T21:16:39.135Z"
+      },
+      "ok i got it now, when you write yourself an new feature i want you to save it in the src folder as new_features.ts so the next time i run bbuild and after i import it to the main file": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:21:25.244Z"
+      },
+      "no dont you understand what iam saying, you will create a file i will give you the layout and you just add class or funtions that connects you to the main program": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:22:37.917Z"
+      },
+      "create that file now": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:23:04.832Z"
+      },
+      "no create it": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:23:20.771Z"
+      },
+      "i do not see it D:\\Ai\\test\\vs\\src": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:23:59.854Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\actionHandler.ts": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:29:15.636Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\codeSuggestionsProvider.ts": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:29:15.642Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\dynamicCodeAnalyzer.ts": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:29:15.647Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\errorHandler.ts": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:29:15.648Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\extension.ts": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:29:15.653Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\fileSystemUtils.ts": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:29:15.657Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\inlineSuggestionsProvider.ts": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:29:15.675Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\intentClassifier.ts": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:29:15.686Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\jarvisSidebar.ts": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:29:15.690Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\llmClient.ts": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:29:15.694Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\promptTemplates.ts": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:29:15.724Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\sidebar.ts": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:29:15.728Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\storageManager.ts": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:29:15.738Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\types.ts": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:29:15.741Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\validator.ts": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:23:59.922Z"
+      },
+      "D:\\Ai\\test\\vs\\.eslintrc.js": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:23:59.923Z"
+      },
+      "D:\\Ai\\test\\vs\\CLAUDE.md": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:24:00.773Z"
+      },
+      "write this file new_features.ts at location D:\\Ai\\test\\vs\\src": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:25:00.322Z"
+      },
+      "npm run build": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T06:26:22.891Z"
+      },
+      "\"modify_own_code token_feature\"": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:04:13.110Z"
+      },
+      "can you create a token counting feature": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:10:52.809Z"
+      },
+      "can you create a token counting feature and name the file new_feature.ts": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:11:51.108Z"
+      },
+      "now edit that file and add the feature": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:12:22.212Z"
+      },
+      "\"create token counting feature\"": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:15:26.927Z"
+      },
+      "create a token counting feature": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:17:08.269Z"
+      },
+      "create file for me": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:17:33.292Z"
+      },
+      "ok lets add another feature": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:19:11.163Z"
+      },
+      "where is that file": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:20:26.687Z"
+      },
+      "create a logging system feature": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:22:22.259Z"
+      },
+      "create a monitoring system feature": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:24:04.171Z"
+      },
+      "create cache system": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:25:18.018Z"
+      },
+      "can you edit your  files for me": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:26:46.324Z"
+      },
+      "yes lets add a new feature": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:27:45.134Z"
+      },
+      "can you make a new file and call it new.ts": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:28:16.916Z"
+      },
+      "where did you save it": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:28:54.284Z"
+      },
+      "D:\\Ai\\test\\vs\\src": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:29:15.630Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\features": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:29:15.632Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\index.ts": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:29:15.661Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\integration-instructions.txt": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:29:15.679Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\new_features.d.ts": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:29:15.701Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\new_features.d.ts.map": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:29:15.705Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\new_features.js": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:29:15.708Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\new_features.js.map": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:29:15.710Z"
+      },
+      "D:\\Ai\\test\\vs\\src\\new_features.ts": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:29:15.721Z"
+      },
+      "create token counting feature": {
+        "success": 346,
+        "total": 346,
+        "lastUsed": "2025-08-09T07:38:59.249Z"
+      },
+      "can you add a new feature": {
+        "success": 4,
+        "total": 4,
+        "lastUsed": "2025-08-09T07:43:23.543Z"
+      },
+      "no just asking if you can add a new feature for me": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:37:34.118Z"
+      },
+      "can you add a feature for me?": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:38:46.295Z"
+      },
+      "what features do you have?": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:38:56.832Z"
+      },
+      "yes create file for me": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:45:49.195Z"
+      },
+      "create a file new.ts for me": {
+        "success": 3,
+        "total": 3,
+        "lastUsed": "2025-08-09T07:49:38.969Z"
+      },
+      "create that file for me": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:48:32.336Z"
+      },
+      "rememeber my name": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:50:31.559Z"
+      },
+      "ok lets create a file new.ts": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:51:08.072Z"
+      },
+      "no i talking about creating a new file called new.ts": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:51:57.335Z"
+      },
+      "where is it": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:52:11.746Z"
+      },
+      "its not there": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:53:15.995Z"
+      },
+      "create a new file called new.ts": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T07:57:05.641Z"
+      },
+      "run this powershell command: New-Item -ItemType File -Path \"new.ts\" -Force": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:56:03.978Z"
+      },
+      "run this powershell command: New-Item -ItemType File -Path \"test.ts\"": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:57:03.294Z"
+      },
+      "execute powershell: Get-Date": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:57:07.913Z"
+      },
+      "make a file called example.js": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:57:10.240Z"
+      },
+      "powershell command: Write-Host \"Hello\"": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:57:12.494Z"
+      },
+      "ok lets try again": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:57:42.895Z"
+      },
+      "yes do that": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:57:59.454Z"
+      },
+      "try fake.ts file": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:58:26.146Z"
+      },
+      "no create file for me": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:58:36.028Z"
+      },
+      "no i am askin you to craete fake.ts file": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:58:53.703Z"
+      },
+      "where": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:59:26.513Z"
+      },
+      "no where is the file": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T07:59:32.838Z"
+      },
+      "open it for me": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:00:08.340Z"
+      },
+      "no im saying open the fake.ts for me": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:00:31.516Z"
+      },
+      "do it for me": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:00:45.592Z"
+      },
+      "I need to see what's in this directory": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:05:14.395Z"
+      },
+      "can you run dir to show me the files?": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:05:18.671Z"
+      },
+      "execute this command: Get-Date": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:05:23.002Z"
+      },
+      "let me create a new file called test.ts for you": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:05:27.309Z"
+      },
+      "try running: whoami": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:05:31.674Z"
+      },
+      "can you show me what files are in this directory?": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:06:09.068Z"
+      },
+      "create file fake.ts for me": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:06:20.522Z"
+      },
+      "run a command to create new file tests.py": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:07:15.519Z"
+      },
+      "ok remember dont create new files unless i say create a new file please": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:09:11.161Z"
+      },
+      "no i am telliing you": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:09:48.902Z"
+      },
+      "yes thank you": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:10:04.007Z"
+      },
+      "ok back to chatting, how would we create so when i paste code in your chat box you do not read every line": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:12:02.155Z"
+      },
+      "ok do you rememeber my name": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:14:06.483Z"
+      },
+      "you do i created it": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:14:22.721Z"
+      },
+      "so what is my name": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:14:34.467Z"
+      },
+      "rememeber my name is ian": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:14:46.643Z"
+      },
+      "remember not to write a new file unless i say create file": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:15:49.015Z"
+      },
+      "no i am saying to remember": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:16:05.934Z"
+      },
+      "yes rememeber not to create a new file unless i say it": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:16:32.765Z"
+      },
+      "you got it wrong again": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T08:16:43.153Z"
+      },
+      "what does this do public class SimpleChatState": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T18:23:42.842Z"
+      },
+      "{": {
+        "success": 13,
+        "total": 13,
+        "lastUsed": "2025-08-09T18:35:30.637Z"
+      },
+      "private List<ChatMessage> messages = new();": {
+        "success": 5,
+        "total": 5,
+        "lastUsed": "2025-08-09T18:35:30.599Z"
+      },
+      "public void AddUser(string content)": {
+        "success": 4,
+        "total": 4,
+        "lastUsed": "2025-08-09T18:35:30.605Z"
+      },
+      "messages.Add(new ChatMessage { Role = \"user\", Content = content });": {
+        "success": 4,
+        "total": 4,
+        "lastUsed": "2025-08-09T18:35:30.626Z"
+      },
+      "}": {
+        "success": 6,
+        "total": 6,
+        "lastUsed": "2025-08-09T18:35:30.656Z"
+      },
+      "public void AddAssistant(string content)": {
+        "success": 4,
+        "total": 4,
+        "lastUsed": "2025-08-09T18:35:30.635Z"
+      },
+      "messages.Add(new ChatMessage { Role = \"assistant\", Content = content });": {
+        "success": 4,
+        "total": 4,
+        "lastUsed": "2025-08-09T18:35:30.648Z"
+      },
+      "}public class SimpleChatState": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:23:53.232Z"
+      },
+      "what does this do > what does this do public class SimpleChatState": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.679Z"
+      },
+      "Ian: what does this do public class SimpleChatState": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.699Z"
+      },
+      "🧠 Parsing command with LLM...": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T18:27:02.711Z"
+      },
+      "Ian: {": {
+        "success": 3,
+        "total": 3,
+        "lastUsed": "2025-08-09T18:27:02.808Z"
+      },
+      "Ian: private List<ChatMessage> messages = new();": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.720Z"
+      },
+      "📝 Code mode activated - detected Unknown code. Type empty line twice to analyze.": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.734Z"
+      },
+      "🤖 JARVIS (code) >": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T18:27:02.789Z"
+      },
+      "Ian:": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T18:27:02.791Z"
+      },
+      "🤖 JARVIS (code) >     public void AddUser(string content)": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.745Z"
+      },
+      "Ian: public void AddUser(string content)": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.751Z"
+      },
+      "🤖 JARVIS (code) >     {": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T18:27:02.806Z"
+      },
+      "🤖 JARVIS (code) >         messages.Add(new ChatMessage { Role = \"user\", Content = content });": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.771Z"
+      },
+      "Ian: messages.Add(new ChatMessage { Role = \"user\", Content = content });": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.777Z"
+      },
+      "🤖 JARVIS (code) >     }": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.785Z"
+      },
+      "Ian: }": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.787Z"
+      },
+      "🤖 JARVIS (code) >     public void AddAssistant(string content)": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.798Z"
+      },
+      "Ian: public void AddAssistant(string content)": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.800Z"
+      },
+      "🤖 JARVIS (code) >         messages.Add(new ChatMessage { Role = \"assistant\", Content = content });": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.814Z"
+      },
+      "Ian: messages.Add(new ChatMessage { Role = \"assistant\", Content = content });": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.828Z"
+      },
+      "🤖 JARVIS (code) >     }🧠 LLM-parsed tool: manage_applications": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.843Z"
+      },
+      "[DEBUG] About to display toolResult, length: 62": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.863Z"
+      },
+      "Jarvis:": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.866Z"
+      },
+      "🚀 **Application Launched:** calc": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:27:02.870Z"
+      },
+      "can you detect code": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:35:04.142Z"
+      },
+      "ok this public class SimpleChatState": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:35:30.591Z"
+      },
+      "2. State with Metadata:open calc": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T18:38:51.743Z"
+      },
+      "remember my name": {
+        "success": 3,
+        "total": 3,
+        "lastUsed": "2026-03-27T19:22:15.550Z"
+      },
+      "you have persistent memory so you should rememeber": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T19:07:15.165Z"
+      },
+      "no i created a new part of you that can have access to it": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T19:07:40.905Z"
+      },
+      "remmember my name": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T19:10:07.212Z"
+      },
+      "can you remember my name": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T19:12:10.100Z"
+      },
+      "rememvber my name is ian": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T19:13:15.526Z"
+      },
+      "what have you learned about me": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T19:13:41.246Z"
+      },
+      "remember my name is Ian": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T22:45:00.792Z"
+      },
+      "do you remember my name": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T22:45:24.359Z"
+      },
+      "can you code itself": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T23:00:46.998Z"
+      },
+      "web search for cats": {
+        "success": 3,
+        "total": 3,
+        "lastUsed": "2025-08-09T23:05:14.952Z"
+      },
+      "i said web search": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T23:03:06.999Z"
+      },
+      "ok lets write some code for added features to you": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T23:06:33.951Z"
+      },
+      "how can we self improve": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T23:06:50.141Z"
+      },
+      "ok lets add a feature": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T23:07:48.943Z"
+      },
+      "you are the project remember that": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T23:09:49.619Z"
+      },
+      "can you code yourself": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-09-17T18:12:09.371Z"
+      },
+      "how do we add a new feature for you": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T23:10:52.359Z"
+      },
+      "try again": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T23:11:46.197Z"
+      },
+      "can you create file testers.py": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T23:13:17.945Z"
+      },
+      "create file testers.py": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T23:13:39.913Z"
+      },
+      "can you remember": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T23:15:09.490Z"
+      },
+      "what can you remember": {
+        "success": 5,
+        "total": 5,
+        "lastUsed": "2025-08-09T23:24:47.438Z"
+      },
+      "what can you rememeber": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T23:32:51.697Z"
+      },
+      "\"what do you remember\"": {
+        "success": 4,
+        "total": 4,
+        "lastUsed": "2025-08-10T00:12:14.864Z"
+      },
+      "ok next one": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T23:32:17.719Z"
+      },
+      "whats the vancouver weather": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T23:33:52.536Z"
+      },
+      "nice": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T23:40:31.107Z"
+      },
+      "thorugh sysadmin": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-09T23:41:37.250Z"
+      },
+      "crate file newers.py": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-09T23:46:27.644Z"
+      },
+      "\"crate file test.py\"": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T00:12:11.967Z"
+      },
+      "\"what time is it\"": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T00:12:13.375Z"
+      },
+      "\"tell me a story\"": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T00:12:16.272Z"
+      },
+      "tell me another story": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T00:20:51.777Z"
+      },
+      "search the web for n64 roms": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T00:24:16.619Z"
+      },
+      "quit hallucinatiing": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T00:30:35.756Z"
+      },
+      "i did not tell you to give me fake system info": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T00:30:45.261Z"
+      },
+      "ok whats my most memory used process": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T00:31:12.647Z"
+      },
+      "its firefox and lm studio": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T00:31:31.777Z"
+      },
+      "but i am tell you thats whats open and mosted used but you have it as microsft edge which is fake info": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T00:32:04.470Z"
+      },
+      "web search n64 emulators": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-08-10T00:38:53.737Z"
+      },
+      "create file example.py": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T00:35:48.045Z"
+      },
+      "i told you not to put the system info": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T00:38:27.638Z"
+      },
+      "analyze this code: def hello_world(): print('Hello World\\!')": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T03:05:19.057Z"
+      },
+      "analyze this code: def hello(): print('hi')": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T03:07:46.436Z"
+      },
+      "no just asking you how are you": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T03:17:41.566Z"
+      },
+      "tell me a story\\": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T03:26:56.390Z"
+      },
+      "\\": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-08-10T03:26:56.422Z"
+      },
+      "ok do you remember my name": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:20:27.698Z"
+      },
+      "ok lets create a windows 11 assistant": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:21:44.000Z"
+      },
+      "open web": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:22:16.774Z"
+      },
+      "open chrome": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:22:49.881Z"
+      },
+      "open edge": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:23:08.122Z"
+      },
+      "start msedge.exe": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:23:28.117Z"
+      },
+      "you did not open it": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-09-15T21:15:48.020Z"
+      },
+      "info": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:25:27.844Z"
+      },
+      "tell me the time": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-09-15T19:27:08.347Z"
+      },
+      "wrong": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:26:46.750Z"
+      },
+      "its 12:27": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:27:52.036Z"
+      },
+      "system info": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:28:16.079Z"
+      },
+      "what do you prefer to call me": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:30:31.879Z"
+      },
+      "what about boss": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:30:58.962Z"
+      },
+      "well i am a human to you, so you can call me human": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:31:43.418Z"
+      },
+      "remember to call my human": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:32:11.271Z"
+      },
+      "can you code yourself a new feature": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:34:06.596Z"
+      },
+      "intergrate it": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:35:24.333Z"
+      },
+      "create file jar.py": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T19:37:37.883Z"
+      },
+      "open steam": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-09-15T21:16:00.840Z"
+      },
+      "Start-Process \"C:\\Program Files (x86)\\Steam\\steam.exe": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-15T21:16:58.359Z"
+      },
+      "\\tell me a story": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-17T18:10:19.647Z"
+      },
+      "what are your commands": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2025-09-17T18:15:08.453Z"
+      },
+      "open weather": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2026-04-02T03:24:24.961Z"
+      },
+      "what the weather in vancouver bc": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-17T18:18:48.398Z"
+      },
+      "what is my name": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-17T18:19:19.253Z"
+      },
+      "what is the time": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2025-09-17T18:19:50.811Z"
+      },
+      "can you check files": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-27T19:23:52.013Z"
+      },
+      "Get-ChileITem -Path \"C:\\\"": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-27T19:25:05.463Z"
+      },
+      "Get-ChildITem -Path \"C:\\\"": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-27T19:25:46.926Z"
+      },
+      "open cal": {
+        "success": 6,
+        "total": 6,
+        "lastUsed": "2026-03-30T00:02:23.508Z"
+      },
+      "list": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-27T19:28:47.560Z"
+      },
+      "list files": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-27T19:29:07.048Z"
+      },
+      "hi": {
+        "success": 12,
+        "total": 12,
+        "lastUsed": "2026-04-03T21:57:11.951Z"
+      },
+      "change your ompt": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-28T21:27:07.645Z"
+      },
+      "pirate": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-28T21:28:15.271Z"
+      },
+      "enter plan mode": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-28T21:45:43.923Z"
+      },
+      "read files": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-28T21:46:18.166Z"
+      },
+      "searcg c/:": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-28T21:47:28.676Z"
+      },
+      "check the weather in surrey bc": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-29T02:07:54.936Z"
+      },
+      "what time is it in japan from vancouver bc": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-30T01:28:52.797Z"
+      },
+      "remember the day today is 2026,03,29": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-30T01:30:50.868Z"
+      },
+      "you know the time right?": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-30T01:35:18.908Z"
+      },
+      "whats the time in tokyo": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-30T01:36:11.951Z"
+      },
+      "set my volume to 50%": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2026-03-30T02:18:53.460Z"
+      },
+      "set volume to 50": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2026-03-30T02:55:36.061Z"
+      },
+      "set the volume to 50": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-30T02:38:14.965Z"
+      },
+      "set volume to 60": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-30T03:12:36.405Z"
+      },
+      "set volume to 30": {
+        "success": 4,
+        "total": 4,
+        "lastUsed": "2026-03-30T03:58:13.498Z"
+      },
+      "you did not change it": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-30T03:18:55.319Z"
+      },
+      "set volume 30": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-03-30T03:43:14.719Z"
+      },
+      "vancouver bc": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-04-02T03:51:48.832Z"
+      },
+      "can you check email": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-04-03T21:58:56.352Z"
+      },
+      "ok open in firefox and gmail.com": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-04-03T22:00:48.270Z"
+      },
+      "check my email": {
+        "success": 2,
+        "total": 2,
+        "lastUsed": "2026-04-03T22:39:31.552Z"
+      },
+      "check my gmail": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-04-03T22:42:58.280Z"
+      },
+      "do you know 50 cent": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-04-03T22:56:22.407Z"
+      },
+      "ok can you code": {
+        "success": 1,
+        "total": 1,
+        "lastUsed": "2026-04-03T22:58:44.912Z"
+      }
+    },
+    "contextPatterns": {
+      "startup": [
+        "ok open in firefox and gmail.com",
+        "check my email",
+        "check my gmail",
+        "do you know 50 cent",
+        "ok can you code"
+      ],
+      "debug": [
+        "whats my name",
+        "can you turn off debug",
+        "hello"
+      ],
+      "chat": [
+        "weather in vancouver",
+        "open calc",
+        "tell me a story",
+        "how do we a token based so i see how much tokens you are using to write a message",
+        "no  tool just chatting with you"
+      ]
+    },
+    "errorPatterns": {},
+    "timeBasedPatterns": {
+      "0": [
+        "execute powershell: Get-Date",
+        "make a file called example.js",
+        "powershell command: Write-Host \"Hello\"",
+        "ok lets try again",
+        "yes do that",
+        "try fake.ts file",
+        "no create file for me",
+        "no i am askin you to craete fake.ts file",
+        "where",
+        "no where is the file"
+      ],
+      "1": [
+        "ok do you rememeber my name",
+        "you do i created it",
+        "so what is my name",
+        "rememeber my name is ian",
+        "hello",
+        "what do you remember",
+        "remember not to write a new file unless i say create file",
+        "no i am saying to remember",
+        "yes rememeber not to create a new file unless i say it",
+        "you got it wrong again"
+      ],
+      "10": [
+        "show me all services completely",
+        "jarvis",
+        "show me all services",
+        "list tasks",
+        "what processes are running",
+        "what processes are running\"",
+        "list processes",
+        "hello",
+        "open calc",
+        "open notepad"
+      ],
+      "11": [
+        "whats my name",
+        "\\tell me a story",
+        "can you code yourself",
+        "what are your commands",
+        "open weather",
+        "what the weather in vancouver bc",
+        "what is my name",
+        "what is the time",
+        "hi",
+        "open calc"
+      ],
+      "12": [
+        "can you check files",
+        "Get-ChileITem -Path \"C:\\\"",
+        "Get-ChildITem -Path \"C:\\\"",
+        "yes",
+        "open cal",
+        "open notepad",
+        "list",
+        "list files",
+        "whats the weather",
+        "whats the weather in vancouver"
+      ],
+      "13": [
+        "hello"
+      ],
+      "14": [
+        "hi",
+        "change your ompt",
+        "pirate",
+        "enter plan mode",
+        "read files",
+        "searcg c/:",
+        "hello",
+        "open calc",
+        "whats the time",
+        "can you check email"
+      ],
+      "15": [
+        "do you remember my name",
+        "open calc",
+        "can you code itself",
+        "debug off",
+        "hi",
+        "ok open in firefox and gmail.com",
+        "check my email",
+        "check my gmail",
+        "do you know 50 cent",
+        "ok can you code"
+      ],
+      "16": [
+        "\"what do you remember\"",
+        "tell me a story",
+        "ok next one",
+        "open calc",
+        "whats the vancouver weather",
+        "nice",
+        "list processes",
+        "thorugh sysadmin",
+        "crate file newers.py",
+        "hello"
+      ],
+      "17": [
+        "web search n64 emulators",
+        "create file example.py",
+        "whats the weather",
+        "what have you learned",
+        "i told you not to put the system info",
+        "debug off",
+        "how are you",
+        "open calc",
+        "open cal",
+        "open browser"
+      ],
+      "18": [
+        "im asking you",
+        "lets code something",
+        "hello",
+        "tell me something",
+        "hi",
+        "open browser",
+        "what time is it in japan from vancouver bc",
+        "remember the day today is 2026,03,29",
+        "you know the time right?",
+        "whats the time in tokyo"
+      ],
+      "19": [
+        "",
+        "hi",
+        "debug off",
+        "check the weather in surrey bc",
+        "open cal",
+        "whats the weather in vancouver bc",
+        "set my volume to 50%",
+        "set volume to 50",
+        "set the volume to 50",
+        "open calc"
+      ],
+      "20": [
+        "\\",
+        "set volume to 60",
+        "set volume to 30",
+        "you did not change it",
+        "set volume 30",
+        "open calc",
+        "hi",
+        "open weather",
+        "whats the weather",
+        "vancouver bc"
+      ],
+      "21": [
+        "hello",
+        "whats the weather in vancouver bc",
+        "thanks",
+        "can you web search something",
+        "web search cats",
+        "can you google search",
+        "open calc",
+        "hi",
+        "what can you do"
+      ],
+      "22": [
+        "what do you remember",
+        "remember my name is ian",
+        "remember that i am working on a project for making an ai windows 11 assistant",
+        "ok lets get back to what were talking about",
+        "do you have self edit feature",
+        "read your own code",
+        "how are you",
+        "can you read your code",
+        "can you edit your code",
+        "no can you edit your code"
+      ],
+      "23": [
+        "D:\\Ai\\test\\vs\\src\\llmClient.ts",
+        "D:\\Ai\\test\\vs\\src\\promptTemplates.ts",
+        "D:\\Ai\\test\\vs\\src\\sidebar.ts",
+        "D:\\Ai\\test\\vs\\src\\storageManager.ts",
+        "D:\\Ai\\test\\vs\\src\\types.ts",
+        "D:\\Ai\\test\\vs\\src\\validator.ts",
+        "D:\\Ai\\test\\vs\\.eslintrc.js",
+        "D:\\Ai\\test\\vs\\CLAUDE.md",
+        "write this file new_features.ts at location D:\\Ai\\test\\vs\\src",
+        "npm run build"
+      ]
+    },
+    "workflowSequences": {}
+  },
+  "preferences": {
+    "responseStyle": "detailed",
+    "helpLevel": "intermediate",
+    "domains": [],
+    "shortcuts": {},
+    "communicationPrefs": {
+      "preferEmojis": true,
+      "preferExplanations": true,
+      "preferSuggestions": true
+    }
+  },
+  "effectiveness": {
+    "toolUsage": {
+      "mode_selection": {
+        "uses": 4,
+        "satisfaction": 3,
+        "lastFeedback": "2025-08-08T03:02:49.245Z"
+      },
+      "handle_personal_info": {
+        "uses": 1,
+        "satisfaction": 3,
+        "lastFeedback": "2025-08-08T03:03:07.617Z"
+      },
+      "toggle_debug": {
+        "uses": 4,
+        "satisfaction": 3,
+        "lastFeedback": "2025-08-08T03:07:25.779Z"
+      },
+      "show_help": {
+        "uses": 1,
+        "satisfaction": 3,
+        "lastFeedback": "2025-08-08T03:09:29.911Z"
+      },
+      "bash_command": {
+        "uses": 5,
+        "satisfaction": 3,
+        "lastFeedback": "2025-08-08T03:25:11.302Z"
+      },
+      "web_search": {
+        "uses": 2,
+        "satisfaction": 3,
+        "lastFeedback": "2025-08-08T03:51:19.942Z"
+      },
+      "get_token_count": {
+        "uses": 1,
+        "satisfaction": 3,
+        "lastFeedback": "2025-08-08T21:38:44.742Z"
+      },
+      "PowerShell": {
+        "uses": 2,
+        "satisfaction": 3,
+        "lastFeedback": "2025-08-08T22:02:15.227Z"
+      }
+    },
+    "responseQuality": {},
+    "adaptationHistory": [],
+    "feedbackHistory": []
+  },
+  "predictions": {
+    "nextCommands": {},
+    "contextSuggestions": {},
+    "workflowPredictions": {}
+  }
+}

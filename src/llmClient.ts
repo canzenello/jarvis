@@ -96,7 +96,7 @@ export class LLMConfig {
           this.initializeModelMetrics(this.cachedModel);
         }
         
-        console.log(`🤖 JARVIS detected model: ${this.cachedModel}`);
+        console.log(`🤖 I.A.N detected model: ${this.cachedModel}`);
         return this.cachedModel;
       } else {
         console.warn('No models found in LM Studio, using fallback');
@@ -251,8 +251,8 @@ async function makeApiRequest(
 
   const { 
     temperature = 0.4, 
-    maxTokens = 4000, 
-    stream = false
+    maxTokens = 6000, 
+    stream = true
   } = sanitizedOptions;
 
   const currentModel = await LLMConfig.getCurrentModel();
@@ -380,7 +380,7 @@ export async function getFixFromLLM(
   const memory = await injectMemoryContext();
 
   // Log CLI-style progress
-  console.log('● JARVIS Thinking Process');
+  console.log('● I.A.N Thinking Process');
   console.log('  ⎿  ☐ Analyzing user request intent');
   console.log('  ⎿  ☐ Determining appropriate action');
   console.log('  ⎿  ☐ Executing task');
@@ -408,7 +408,7 @@ employees = {"pam": 30,  # Fixed: Added missing colon
 `.trim();
 
   const messages: ChatMessage[] = [
-    { role: 'system' as const, content: 'You are JARVIS. CRITICAL: Your response must START immediately with corrected Python code. No analysis, no explanations, no text before the code. Just corrected Python code with inline # Fixed: comments.' },
+    { role: 'system' as const, content: 'You are I.A.N. CRITICAL: Your response must START immediately with corrected Python code. No analysis, no explanations, no text before the code. Just corrected Python code with inline # Fixed: comments.' },
     { role: 'user' as const, content: prompt }
   ];
 
@@ -425,7 +425,7 @@ employees = {"pam": 30,  # Fixed: Added missing colon
     }
     
     // Log the thinking process by extracting analysis from the response
-    console.log('● JARVIS Thinking Process');
+    console.log('● I.A.N Thinking Process');
     console.log('  ⎿  ☐ Analyzing code errors');
     console.log('  ⎿  ☐ Determining fixes needed');
     console.log('  ⎿  ☐ Applying corrections');
@@ -525,7 +525,7 @@ employees = {"pam": 30,  # Fixed: Added missing colon
     return codeLines.join('\n').trim();
   } catch (error) {
     const apiError = await ErrorHandler.handleError(error, 'Fix Code Request');
-    await ErrorHandler.showUserError(apiError, 'JARVIS Code Fix');
+    await ErrorHandler.showUserError(apiError, 'I.A.N Code Fix');
     throw apiError;
   }
 }
@@ -542,7 +542,7 @@ export async function getChatResponse(message: string): Promise<string> {
 
   const memory = await injectMemoryContext();
 
-  const systemPrompt = `You are JARVIS, an advanced AI assistant specialized in software development. You are like Claude Coder - a 24/7 AI-powered Software Developer that adapts to any skill level.
+  const systemPrompt = `You are I.A.N (Interactive Artificial Network), an advanced AI assistant specialized in software development. You are like Claude Coder - a 24/7 AI-powered Software Developer that adapts to any skill level.
 
 🌟 Your capabilities include:
 💡 **Idea to Implementation**: Transform concepts into code, from scratch or complex systems
@@ -722,7 +722,7 @@ employees = {"pam": 30,  # Fixed: Added missing colon
 `.trim();
 
   const messages: ChatMessage[] = [
-    { role: 'system' as const, content: 'You are JARVIS. CRITICAL: Your response must START immediately with corrected Python code. No analysis, no explanations, no text before the code. Just corrected Python code with inline # Fixed: comments.' },
+    { role: 'system' as const, content: 'You are I.A.N. CRITICAL: Your response must START immediately with corrected Python code. No analysis, no explanations, no text before the code. Just corrected Python code with inline # Fixed: comments.' },
     { role: 'user' as const, content: prompt }
   ];
 
@@ -769,7 +769,7 @@ employees = {"pam": 30,  # Fixed: Added missing colon
                 if (!thinkingLogged && fullResponse.includes('</THINKING>')) {
                   const thinkingMatch = fullResponse.match(/<THINKING>([\s\S]*?)<\/THINKING>/);
                   if (thinkingMatch) {
-                    console.log('● JARVIS Thinking Process');
+                    console.log('● I.A.N Thinking Process');
                     console.log('  ⎿  ☐ Analyzing code errors');
                     console.log('  ⎿  ☐ Determining fixes needed');
                     console.log('  ⎿  ☐ Applying corrections');

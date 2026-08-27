@@ -136,7 +136,7 @@ export class JarvisSidebar implements vscode.WebviewViewProvider {
     this._view?.webview.postMessage({ 
       type: 'addMessage', 
       sender: 'assistant', 
-      text: '🤖 JARVIS is analyzing your request...' 
+      text: '🤖 I.A.N is analyzing your request...' 
     });
 
     try {
@@ -351,7 +351,7 @@ private async handleFixAllCommand(): Promise<void> {
 
     try {
       // Apply common fixes directly
-      let fixedLine = this.applyCommonFixes(lineText);
+      const fixedLine = this.applyCommonFixes(lineText);
 
       if (fixedLine !== lineText) {
         const success = await editor.edit(editBuilder => {
@@ -364,7 +364,7 @@ private async handleFixAllCommand(): Promise<void> {
             type: 'replaceLastMessage', 
             text: `✅ Fixed line ${lineNumber + 1}!\n\n**Original:** \`${lineText.trim()}\`\n**Fixed:** \`${fixedLine}\`` 
           });
-          vscode.window.showInformationMessage(`🛠️ JARVIS fixed line ${lineNumber + 1}!`);
+          vscode.window.showInformationMessage(`🛠️ I.A.N fixed line ${lineNumber + 1}!`);
           
           // Clear the specific issue and update decorations
           this.clearMarkersForLine(document, lineNumber);
@@ -410,7 +410,7 @@ private async handleFixAllCommand(): Promise<void> {
     
     // Show success message
     if (updatedIssues.length === 0) {
-      vscode.window.showInformationMessage('🎉 All JARVIS issues fixed! No more yellow markers.');
+      vscode.window.showInformationMessage('🎉 All I.A.N issues fixed! No more yellow markers.');
     } else {
       vscode.window.showInformationMessage(`🛠️ Issue fixed! ${updatedIssues.length} remaining.`);
     }
@@ -630,7 +630,7 @@ private getContextLines(document: vscode.TextDocument, centerLine: number, radiu
 
   // Help command
   private async handleHelpCommand(): Promise<void> {
-    const helpText = `# 🤖 JARVIS AI Assistant - Available Commands
+    const helpText = `# 🤖 I.A.N AI Assistant - Available Commands
 
 ## 🔧 Code Fixing
 • \`fix line [number]\` - Fix a specific line of code
@@ -705,16 +705,16 @@ Just type any command or question and I'll help you! 🚀`;
       switch (extension) {
         case 'ts':
         case 'js':
-          content = `// ${path.basename(filePath)}\n// Created by JARVIS AI Assistant\n\nexport default function main() {\n  // Your code here\n}\n`;
+          content = `// ${path.basename(filePath)}\n// Created by I.A.N AI Assistant\n\nexport default function main() {\n  // Your code here\n}\n`;
           break;
         case 'py':
-          content = `#!/usr/bin/env python3\n# ${path.basename(filePath)}\n# Created by JARVIS AI Assistant\n\ndef main():\n    \"\"\"Main function\"\"\"\n    pass\n\nif __name__ == \"__main__\":\n    main()\n`;
+          content = `#!/usr/bin/env python3\n# ${path.basename(filePath)}\n# Created by I.A.N AI Assistant\n\ndef main():\n    \"\"\"Main function\"\"\"\n    pass\n\nif __name__ == \"__main__\":\n    main()\n`;
           break;
         case 'md':
-          content = `# ${path.basename(filePath, '.md')}\n\nCreated by JARVIS AI Assistant\n\n## Description\n\nYour content here...\n`;
+          content = `# ${path.basename(filePath, '.md')}\n\nCreated by I.A.N AI Assistant\n\n## Description\n\nYour content here...\n`;
           break;
         default:
-          content = `// ${path.basename(filePath)}\n// Created by JARVIS AI Assistant\n\n`;
+          content = `// ${path.basename(filePath)}\n// Created by I.A.N AI Assistant\n\n`;
       }
 
       fs.writeFileSync(fullPath, content);
@@ -966,7 +966,7 @@ Be detailed but concise. Use markdown formatting.
 
   // Enhanced contextual prompt builder (fallback)
   private async buildAdvancedContextualPrompt(userPrompt: string): Promise<string> {
-    let enhancedPrompt = `You are JARVIS, an advanced AI coding assistant like Claude Code with comprehensive development capabilities:
+    let enhancedPrompt = `You are I.A.N, an advanced AI coding assistant like Claude Code with comprehensive development capabilities:
 
 🛠️ AVAILABLE COMMANDS:
 • File Operations: "read [file]", "create [file]", "edit [file]", "analyze [file]"
@@ -1081,7 +1081,7 @@ Current Context:
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>JARVIS AI Assistant</title>
+    <title>I.A.N AI Assistant</title>
     <style>
         * { box-sizing: border-box; }
         body {
@@ -1156,7 +1156,7 @@ Current Context:
 <body>
     <div class="container">
         <div class="header">
-            <h2>🤖 JARVIS AI</h2>
+            <h2>🤖 I.A.N AI</h2>
             <p>Your 24/7 AI-powered Software Developer</p>
         </div>
         <div class="quick-actions">
@@ -1171,7 +1171,7 @@ Current Context:
             <div id="messages">
                 <div class="empty-state">
                     <h3>👋 Hello!</h3>
-                    <p>I'm JARVIS, your AI development assistant like Claude Code. I can help with:</p>
+                    <p>I'm I.A.N, your AI development assistant like Claude Code. I can help with:</p>
                     <div style="text-align: left; display: inline-block; background: rgba(255,255,255,0.05); padding: 12px; border-radius: 6px; margin: 12px 0;">
                         <strong>🛠️ File Operations:</strong><br>
                         • "create new-file.ts" - Create files with templates<br>
@@ -1193,7 +1193,7 @@ Current Context:
                 </div>
             </div>
             <div id="input-container">
-                <textarea id="input" placeholder="Ask JARVIS anything..." rows="2"></textarea>
+                <textarea id="input" placeholder="Ask I.A.N anything..." rows="2"></textarea>
                 <button id="send-btn" onclick="sendMessage()">Send</button>
             </div>
         </div>
@@ -1318,7 +1318,7 @@ Current Context:
             // Show enhanced empty state
             const emptyState = document.createElement('div');
             emptyState.className = 'empty-state';
-            emptyState.innerHTML = '<h3>Welcome back!</h3><p>I am JARVIS, your AI development assistant. Try "scan all files" or "analyze project".</p>';
+            emptyState.innerHTML = '<h3>Welcome back!</h3><p>I am I.A.N, your AI development assistant. Try "scan all files" or "analyze project".</p>';
             messages.appendChild(emptyState);
         }
         

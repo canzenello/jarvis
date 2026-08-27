@@ -1,16 +1,66 @@
 {
-  "version": "2.0.0",
-  "tasks": [
-    {
-      "type": "npm",
-      "script": "build",
-      "group": "build",
-      "presentation": {
-        "panel": "shared",
-        "showReuseMessage": false,
-        "clear": false
-      },
-      "problemMatcher": "$tsc"
-    }
-  ]
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"type": "npm",
+			"script": "build",
+			"group": "build",
+			"presentation": {
+				"panel": "shared",
+				"showReuseMessage": false,
+				"clear": false
+			},
+			"problemMatcher": "$tsc"
+		},
+		{
+			"label": "web-server-cli",
+			"type": "shell",
+			"command": "npm",
+			"args": [
+				"run",
+				"web"
+			],
+			"isBackground": true
+		},
+		{
+			"label": "web-server-cli-fixed",
+			"type": "shell",
+			"command": "cmd",
+			"args": [
+				"/d",
+				"/c",
+				"cd /d D:\\Ai\\test\\vs\\cli && npm run web"
+			],
+			"isBackground": true
+		},
+		{
+			"label": "api-test-memory",
+			"type": "shell",
+			"command": "cmd",
+			"args": [
+				"/d",
+				"/c",
+				"powershell -NoProfile -Command \"$b1=@{message='Play California love.'}|ConvertTo-Json; $r1=Invoke-RestMethod -Uri 'http://localhost:3000/api/chat' -Method Post -ContentType 'application/json' -Body $b1; $b2=@{message='remember what you did'}|ConvertTo-Json; $r2=Invoke-RestMethod -Uri 'http://localhost:3000/api/chat' -Method Post -ContentType 'application/json' -Body $b2; Write-Output ('R1=' + $r1.text); Write-Output ('R2=' + $r2.text)\""
+			]
+		},
+		{
+			"label": "api-test-memory-node",
+			"type": "shell",
+			"command": "node",
+			"args": [
+				"-e",
+				"(async()=>{const post=async(m)=>{const r=await fetch('http://localhost:3000/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:m})});return await r.json();}; const r1=await post('Play California love.'); const r2=await post('remember what you did'); console.log('R1='+r1.text); console.log('R2='+r2.text);})().catch(e=>{console.error(e);process.exit(1);});"
+			]
+		},
+		{
+			"label": "api-test-memory-file",
+			"type": "shell",
+			"command": "cmd",
+			"args": [
+				"/d",
+				"/c",
+				"cd /d D:\\Ai\\test\\vs\\cli && node tmp_api_test.js"
+			]
+		}
+	]
 }
