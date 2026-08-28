@@ -174,6 +174,21 @@
         <button type="submit" style="padding:10px 18px; background:#111; color:#00ffcc; border:1px solid rgba(0,255,204,0.4); border-radius:8px; cursor:pointer; font-family:inherit;">Send</button>
     </form>
 
+    <!-- Custom prompt modal: window.prompt() exists in Electron but throws when
+         actually called ("Script failed to execute") — it only ever worked when
+         this page was loaded in a real browser tab. This is a plain DOM/CSS
+         dialog instead, so it works identically in both. -->
+    <div id="text-prompt-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:2100; justify-content:center; align-items:center;">
+        <div style="background:#0a0e17; border:1px solid #00e5ff; border-radius:12px; width:90%; max-width:420px; box-shadow:0 0 30px rgba(0,229,255,0.3); padding:20px;">
+            <div id="text-prompt-message" style="color:#eee; font-size:0.9rem; margin-bottom:14px; white-space:pre-wrap;"></div>
+            <input type="text" id="text-prompt-input" style="width:100%; box-sizing:border-box; padding:10px 12px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.3); border-radius:8px; color:#00ffcc; font-family:inherit; font-size:0.9rem;">
+            <div style="display:flex; gap:8px; margin-top:14px; justify-content:flex-end;">
+                <button onclick="resolveTextPrompt(null)" style="padding:8px 16px; background:#111; color:#888; border:1px solid #333; border-radius:6px; cursor:pointer; font-family:inherit;">Cancel</button>
+                <button onclick="resolveTextPrompt(document.getElementById('text-prompt-input').value)" style="padding:8px 16px; background:#111; color:#00e5ff; border:1px solid #00e5ff; border-radius:6px; cursor:pointer; font-family:inherit;">OK</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Brain Inspector Modal -->
     <div id="brain-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:2000; justify-content:center; align-items:center;">
         <div style="background:#0a0e17; border:1px solid #00e5ff; border-radius:12px; width:90%; max-width:700px; max-height:85vh; display:flex; flex-direction:column; box-shadow:0 0 30px rgba(0,229,255,0.3); padding:20px; overflow:hidden;">
@@ -230,7 +245,7 @@
             const rect = img.getBoundingClientRect();
             const xRel = (event.clientX - rect.left) / rect.width;
             const yRel = (event.clientY - rect.top) / rect.height;
-            const name = prompt("What is the name of this UI element? (e.g. 'Spotify Search Bar')");
+            const name = await showTextPrompt("What is the name of this UI element? (e.g. 'Spotify Search Bar')", '');
             if (!name) return;
             const res = await fetch('http://localhost:3000/api/learn-ui', {
                 method: 'POST',
@@ -310,6 +325,35 @@
             }
         }
 
+        // Drop-in replacement for window.prompt(), which exists in Electron but
+        // throws the moment it's actually called — see the modal markup above.
+        let _textPromptResolve = null;
+        function showTextPrompt(message, defaultValue) {
+            return new Promise((resolve) => {
+                _textPromptResolve = resolve;
+                document.getElementById('text-prompt-message').innerText = message;
+                const input = document.getElementById('text-prompt-input');
+                input.value = defaultValue || '';
+                document.getElementById('text-prompt-modal').style.display = 'flex';
+                input.focus();
+                input.select();
+            });
+        }
+        function resolveTextPrompt(value) {
+            document.getElementById('text-prompt-modal').style.display = 'none';
+            if (_textPromptResolve) {
+                _textPromptResolve(value);
+                _textPromptResolve = null;
+            }
+        }
+        document.addEventListener('keydown', (e) => {
+            const modal = document.getElementById('text-prompt-modal');
+            if (modal && modal.style.display === 'flex') {
+                if (e.key === 'Enter') resolveTextPrompt(document.getElementById('text-prompt-input').value);
+                else if (e.key === 'Escape') resolveTextPrompt(null);
+            }
+        });
+
         async function toggleInputRecording() {
             if (inputRecordingActive) {
                 await fetch('http://localhost:3000/api/input-recording/stop', { method: 'POST' });
@@ -318,7 +362,7 @@
                 appendMessage('System', 'Input recording stopped.');
                 return;
             }
-            const targetApp = prompt("Which app should JARVIS watch while you click/type? (e.g. \"Spotify\")\n\nLeave blank to record from ANY app — not recommended, since it'll capture keystrokes in whatever window has focus, including anything unrelated.", 'Spotify');
+            const targetApp = await showTextPrompt("Which app should JARVIS watch while you click/type? (e.g. \"Spotify\")\n\nLeave blank to record from ANY app — not recommended, since it'll capture keystrokes in whatever window has focus, including anything unrelated.", 'Spotify');
             if (targetApp === null) return; // user cancelled
             const res = await fetch('http://localhost:3000/api/input-recording/start', {
                 method: 'POST',
@@ -495,9 +539,13 @@
             if (pauseBtn) pauseBtn.innerText = "⏸️ PAUSE";
 
             const onPlaybackFinished = () => {
-                resetUI();
+                // Single call with the real target mode — calling resetUI() (defaults
+                // to WAKE) and then setVoiceMode(nextMode) right after fired
+                // ensureMicRunning() twice back-to-back, which is exactly the race
+                // the `starting` guard above exists to survive. No reason to still
+                // trigger it every single time when one call does the same thing.
+                resetUI(nextMode);
                 echoSuppressionUntil = Date.now() + 450; // 450ms acoustic grace period for room reverb
-                setVoiceMode(nextMode);
             };
 
             audioPlayer.src = 'http://localhost:3000' + url;
@@ -558,9 +606,14 @@
         let isMicRunning = false;
         let commandTimeoutTimer = null;
         let wakeTriggerCooldown = false;
+        let speechSilenceTimer = null;
 
         function setVoiceMode(mode) {
             voiceMode = mode;
+            // Only present when running inside the Electron tray shell (see
+            // electron/preload.js) — lets the tray icon itself show "listening" even
+            // while this window is hidden. No-op in a plain browser tab.
+            if (window.jarvisTray) window.jarvisTray.setListening(mode === 'COMMAND');
             if (mode === 'WAKE') {
                 arcReactor.classList.remove('listening', 'speaking');
                 if (audioPlayer.paused && statusText.innerText !== "THINKING") {
@@ -573,11 +626,19 @@
                 statusText.innerText = "LISTENING...";
                 ensureMicRunning();
                 clearTimeout(commandTimeoutTimer);
-                commandTimeoutTimer = setTimeout(() => {
-                    if (voiceMode === 'COMMAND') {
-                        setVoiceMode('WAKE');
-                    }
-                }, 5000);
+                // The whole point of Conversation Mode (or actively teaching via
+                // RECORD) is "keep listening without making me say Jarvis again" —
+                // a blanket 5s-of-silence revert-to-WAKE would silently defeat that
+                // the moment a real conversation has a natural pause longer than
+                // 5 seconds. Only arm the timeout for the plain manual-toggle case
+                // this was originally built for.
+                if (!conversationModeEnabled && !inputRecordingActive) {
+                    commandTimeoutTimer = setTimeout(() => {
+                        if (voiceMode === 'COMMAND') {
+                            setVoiceMode('WAKE');
+                        }
+                    }, 5000);
+                }
             } else if (mode === 'SPEAKING') {
                 arcReactor.classList.remove('listening');
                 arcReactor.classList.add('speaking');
@@ -605,7 +666,294 @@
             return text;
         }
 
+        // Shared by both listening backends: the browser's native SpeechRecognition
+        // (recognition.onresult, continuous with interim results) and the Electron
+        // whisper.cpp pipeline (see createElectronRecognitionShim — always a single
+        // finished chunk, so always isFinal=true). Either way, once we have "here's
+        // some recognized text, and whether it's a finished thought," the wake-word/
+        // command handling is identical.
+        function processTranscript(rawTranscript, isFinal) {
+            const fullTranscript = cleanSpeechTranscript(rawTranscript);
+            if (!fullTranscript) return;
+
+            // Direct instant playback controls (works in any mode)
+            if (/^(?:pause|pause reading|hold on)$/i.test(fullTranscript)) {
+                toggleAudioPause();
+                return;
+            }
+            if (/^(?:resume|continue|keep reading|unpause)$/i.test(fullTranscript)) {
+                if (audioPlayer.paused) toggleAudioPause();
+                return;
+            }
+            if (/^(?:stop|stop reading|shut up|be quiet|silence|shh)$/i.test(fullTranscript)) {
+                stopAudioPlayback();
+                return;
+            }
+
+            if (voiceMode === 'WAKE') {
+                if (wakeTriggerCooldown) return;
+                const match = fullTranscript.match(/\b(?:jarvis|hey jarvis|ian|computer)\b[,:.!]?\s*(.*)/i);
+                if (match) {
+                    let command = match[1].trim().replace(/^[\s.,!?;:]+|[\s.,!?;:]+$/g, '');
+                    if (!/[a-zA-Z0-9]/.test(command)) command = '';
+
+                    // Give live visual feedback that speech is being received
+                    statusText.innerText = command ? `HEARD: "${command}"` : 'HEARD: "JARVIS"';
+
+                    if (isFinal) {
+                        if (command) {
+                            // Debounce dispatch — wait 1500ms after the last recognized word
+                            // so multi-word commands ("play random coding music") aren't
+                            // cut at the first isFinal boundary ("play random").
+                            clearTimeout(speechSilenceTimer);
+                            speechSilenceTimer = setTimeout(() => {
+                                if (voiceMode === 'WAKE' && command) {
+                                    wakeTriggerCooldown = true;
+                                    setTimeout(() => { wakeTriggerCooldown = false; }, 2000);
+                                    appendMessage('User', command);
+                                    sendToJarvis(command);
+                                }
+                            }, 1500);
+                        } else {
+                            wakeTriggerCooldown = true;
+                            setTimeout(() => { wakeTriggerCooldown = false; }, 2000);
+                            handleWakeAck();
+                        }
+                    } else if (command) {
+                        // User is speaking a continuous thought after wake word
+                        clearTimeout(speechSilenceTimer);
+                        speechSilenceTimer = setTimeout(() => {
+                            if (voiceMode === 'WAKE' && command) {
+                                wakeTriggerCooldown = true;
+                                setTimeout(() => { wakeTriggerCooldown = false; }, 2000);
+                                appendMessage('User', command);
+                                sendToJarvis(command);
+                            }
+                        }, 2200);
+                    }
+                    return;
+                }
+            } else if (voiceMode === 'COMMAND') {
+                // Reset the silence timeout on EVERY spoken word so sentences are never cut off prematurely
+                clearTimeout(commandTimeoutTimer);
+                statusText.innerText = `HEARD: "${fullTranscript}"`;
+
+                const cleanText = fullTranscript.replace(/\b(?:jarvis|hey jarvis|ian|computer)\b[,:.!]?\s*/i, '').trim();
+
+                if (cleanText) {
+                    clearTimeout(speechSilenceTimer);
+                    // Debounce by 1500ms on final chunk or 2500ms on interim
+                    const waitTime = isFinal ? 1500 : 2500;
+                    speechSilenceTimer = setTimeout(() => {
+                        if (voiceMode === 'COMMAND' && cleanText) {
+                            setVoiceMode('WAKE');
+                            appendMessage('User', cleanText);
+                            sendToJarvis(cleanText);
+                        }
+                    }, waitTime);
+                }
+            }
+        }
+
+        // Captures mic audio via Web Audio (getUserMedia works fine in Electron once
+        // permissions are granted — see electron/main.js), buffers it using simple
+        // energy-based voice-activity detection (flush on a pause, not a fixed
+        // clock), and sends each utterance to the main process for whisper.cpp
+        // transcription (electron/whisper-runner.js). This exists ONLY because
+        // Electron's bundled Chromium has no working SpeechRecognition backend (it
+        // needs Google API credentials that only official Chrome ships with — see
+        // the "[Voice]: Event error: network" loop that happens without this).
+        // Exposes the same start/stop/abort/onstart/onerror/onend/onresult shape as
+        // a real SpeechRecognition instance so every other call site in this file
+        // (ensureMicRunning, toggleWakeMode, playAudio's abort, etc.) works unchanged.
+        //
+        // A fixed time-slice (the original approach) cuts mid-sentence whenever
+        // someone talks longer than the slice — "click the search bar on the left
+        // browser" spoken over 4s got sent as two separate fragments ("click the
+        // search bar on the" / "left browser"), each treated as a complete command.
+        // Waiting for an actual pause instead means one utterance = one chunk.
+        function createElectronRecognitionShim() {
+            const SILENCE_RMS_THRESHOLD = 0.015; // below this = "quiet" for this frame
+            const SILENCE_HANGOVER_MS = 800;     // pause length that means "done talking"
+            const MIN_SPEECH_MS = 300;           // ignore a blip too short to be a word
+            const MAX_CHUNK_MS = 12000;          // safety valve if no pause ever comes
+            let audioContext = null, sourceNode = null, processorNode = null, muteNode = null;
+            let micStream = null;
+            let pcmChunks = [];
+            let samplesBuffered = 0;
+            let hasSpeech = false;
+            let silenceMs = 0;
+            let running = false;
+
+            const shim = { onstart: null, onerror: null, onend: null, onresult: null };
+
+            function floatTo16BitPCM(float32) {
+                const out = new Int16Array(float32.length);
+                for (let i = 0; i < float32.length; i++) {
+                    const s = Math.max(-1, Math.min(1, float32[i]));
+                    out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+                }
+                return out;
+            }
+
+            function buildWavBuffer(int16Data, sampleRate) {
+                const dataSize = int16Data.length * 2;
+                const buffer = new ArrayBuffer(44 + dataSize);
+                const view = new DataView(buffer);
+                const writeStr = (offset, str) => { for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i)); };
+                writeStr(0, 'RIFF'); view.setUint32(4, 36 + dataSize, true); writeStr(8, 'WAVE');
+                writeStr(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+                view.setUint16(22, 1, true); view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+                view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+                writeStr(36, 'data'); view.setUint32(40, dataSize, true);
+                new Int16Array(buffer, 44).set(int16Data);
+                return buffer;
+            }
+
+            async function flush() {
+                if (samplesBuffered === 0) return;
+                const merged = new Float32Array(samplesBuffered);
+                let offset = 0;
+                for (const chunk of pcmChunks) { merged.set(chunk, offset); offset += chunk.length; }
+                pcmChunks = [];
+                samplesBuffered = 0;
+                hasSpeech = false;
+                silenceMs = 0;
+
+                if (voiceMode === 'SPEAKING' || !audioPlayer.paused || Date.now() < echoSuppressionUntil) {
+                    return; // Discard audio captured while JARVIS itself was speaking
+                }
+
+                const wavBuffer = buildWavBuffer(floatTo16BitPCM(merged), audioContext.sampleRate);
+                try {
+                    const text = await window.jarvisTray.transcribeClip(wavBuffer);
+                    // whisper.cpp's own tag for a clip with no detected speech — treat
+                    // it the same as empty so it never accidentally matches anything.
+                    if (running && text && text !== '[BLANK_AUDIO]' && shim.onresult) shim.onresult(text);
+                } catch (e) {
+                    console.error('[Voice/Electron]: transcription failed', e);
+                }
+            }
+
+            let starting = false;
+            shim.start = async function () {
+                // `running` only flips true AFTER the getUserMedia await below
+                // resolves — two calls in quick succession (e.g. resetUI() then
+                // setVoiceMode(nextMode) right after a response finishes, both
+                // calling ensureMicRunning()) would otherwise both slip past a
+                // running-only guard, each build their own mic stream/AudioContext,
+                // and stomp on the same shared variables — leaking one pipeline and
+                // corrupting the other. This is exactly why it worked once, then
+                // never again. `starting` closes that window synchronously.
+                if (running || starting) return;
+                starting = true;
+                try {
+                    micStream = await navigator.mediaDevices.getUserMedia({
+                        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+                    });
+                } catch (e) {
+                    starting = false;
+                    if (shim.onerror) shim.onerror({ error: 'not-allowed' });
+                    return;
+                }
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                sourceNode = audioContext.createMediaStreamSource(micStream);
+                // ScriptProcessorNode only fires while connected into a live graph —
+                // route through a silent gain node instead of real speakers so the mic
+                // is never audibly looped back out.
+                processorNode = audioContext.createScriptProcessor(4096, 1, 1);
+                muteNode = audioContext.createGain();
+                muteNode.gain.value = 0;
+                processorNode.onaudioprocess = (e) => {
+                    if (!running) return;
+                    const input = e.inputBuffer.getChannelData(0);
+                    pcmChunks.push(new Float32Array(input));
+                    samplesBuffered += input.length;
+
+                    let sumSquares = 0;
+                    for (let i = 0; i < input.length; i++) sumSquares += input[i] * input[i];
+                    const rms = Math.sqrt(sumSquares / input.length);
+                    const frameMs = (input.length / audioContext.sampleRate) * 1000;
+
+                    if (rms > SILENCE_RMS_THRESHOLD) {
+                        hasSpeech = true;
+                        silenceMs = 0;
+                    } else {
+                        silenceMs += frameMs;
+                    }
+
+                    const bufferedMs = (samplesBuffered / audioContext.sampleRate) * 1000;
+                    const pausedAfterSpeech = hasSpeech && silenceMs >= SILENCE_HANGOVER_MS && bufferedMs >= MIN_SPEECH_MS;
+                    const hitMaxLength = bufferedMs >= MAX_CHUNK_MS;
+                    if (pausedAfterSpeech || hitMaxLength) flush();
+                };
+                sourceNode.connect(processorNode);
+                processorNode.connect(muteNode);
+                muteNode.connect(audioContext.destination);
+                running = true;
+                starting = false;
+                if (shim.onstart) shim.onstart();
+            };
+
+            function teardown() {
+                try { processorNode && processorNode.disconnect(); } catch (e) {}
+                try { sourceNode && sourceNode.disconnect(); } catch (e) {}
+                try { muteNode && muteNode.disconnect(); } catch (e) {}
+                try { audioContext && audioContext.close(); } catch (e) {}
+                try { micStream && micStream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+                audioContext = null; sourceNode = null; processorNode = null; muteNode = null; micStream = null;
+            }
+
+            shim.stop = function () {
+                if (!running) return;
+                running = false;
+                flush();
+                teardown();
+                if (shim.onend) shim.onend();
+            };
+
+            shim.abort = function () {
+                running = false;
+                starting = false;
+                pcmChunks = []; samplesBuffered = 0;
+                teardown();
+                // Native SpeechRecognition.abort() fires 'end' too — playAudio() calls
+                // abort() on every single response to stop listening while JARVIS
+                // speaks, and onend is what resets isMicRunning. Without this, that
+                // flag gets stuck true forever after the FIRST response, so every
+                // later ensureMicRunning() call silently no-ops thinking it's still
+                // running — exactly "works once, then never again."
+                if (shim.onend) shim.onend();
+            };
+
+            return shim;
+        }
+
         function initSpeechRecognition() {
+            // Only present inside the Electron tray shell (see electron/preload.js) —
+            // its Chromium build has no working native SpeechRecognition backend, so
+            // this path replaces it entirely with local whisper.cpp transcription.
+            if (window.jarvisTray && window.jarvisTray.transcribeClip) {
+                recognition = createElectronRecognitionShim();
+                recognition.onstart = () => {
+                    isMicRunning = true;
+                    console.log("[Voice]: Mic active (Electron/whisper.cpp), mode =", voiceMode);
+                };
+                recognition.onresult = (text) => processTranscript(text, true);
+                recognition.onerror = (e) => {
+                    console.log("[Voice]: Event error:", e.error);
+                    if (e.error === 'not-allowed') {
+                        wakeWordEnabled = false;
+                        const btn = document.getElementById('wake-toggle');
+                        if (btn) btn.innerText = 'Wake Word: OFF';
+                        statusText.innerText = 'CLICK MIC TO ENABLE AUDIO';
+                    }
+                };
+                recognition.onend = () => { isMicRunning = false; };
+                ensureMicRunning();
+                return;
+            }
+
             if (!SpeechRecognition) {
                 const btn = document.getElementById('wake-toggle');
                 if (btn) { btn.innerText = 'Wake Word: UNSUPPORTED'; btn.disabled = true; }
@@ -634,8 +982,6 @@
                 console.log("[Voice]: Mic active with DSP, mode =", voiceMode);
             };
 
-            let speechSilenceTimer = null;
-
             recognition.onresult = (event) => {
                 if (voiceMode === 'SPEAKING' || !audioPlayer.paused || Date.now() < echoSuppressionUntil) {
                     return; // Ignore speech while JARVIS is speaking or during acoustic reverb suppression
@@ -652,86 +998,7 @@
                     }
                     if (res.isFinal) isFinal = true;
                 }
-                fullTranscript = cleanSpeechTranscript(fullTranscript);
-                if (!fullTranscript) return;
-
-                // Direct instant playback controls (works in any mode)
-                if (/^(?:pause|pause reading|hold on)$/i.test(fullTranscript)) {
-                    toggleAudioPause();
-                    return;
-                }
-                if (/^(?:resume|continue|keep reading|unpause)$/i.test(fullTranscript)) {
-                    if (audioPlayer.paused) toggleAudioPause();
-                    return;
-                }
-                if (/^(?:stop|stop reading|shut up|be quiet|silence|shh)$/i.test(fullTranscript)) {
-                    stopAudioPlayback();
-                    return;
-                }
-
-                if (voiceMode === 'WAKE') {
-                    if (wakeTriggerCooldown) return;
-                    const match = fullTranscript.match(/\b(?:jarvis|hey jarvis|ian|computer)\b[,:.!]?\s*(.*)/i);
-                    if (match) {
-                        let command = match[1].trim().replace(/^[\s.,!?;:]+|[\s.,!?;:]+$/g, '');
-                        if (!/[a-zA-Z0-9]/.test(command)) command = '';
-
-                        // Give live visual feedback that speech is being received
-                        statusText.innerText = command ? `HEARD: "${command}"` : 'HEARD: "JARVIS"';
-
-                        if (isFinal) {
-                            if (command) {
-                                // Debounce dispatch — wait 1500ms after the last recognized word
-                                // so multi-word commands ("play random coding music") aren't
-                                // cut at the first isFinal boundary ("play random").
-                                clearTimeout(speechSilenceTimer);
-                                speechSilenceTimer = setTimeout(() => {
-                                    if (voiceMode === 'WAKE' && command) {
-                                        wakeTriggerCooldown = true;
-                                        setTimeout(() => { wakeTriggerCooldown = false; }, 2000);
-                                        appendMessage('User', command);
-                                        sendToJarvis(command);
-                                    }
-                                }, 1500);
-                            } else {
-                                wakeTriggerCooldown = true;
-                                setTimeout(() => { wakeTriggerCooldown = false; }, 2000);
-                                handleWakeAck();
-                            }
-                        } else if (command) {
-                            // User is speaking a continuous thought after wake word
-                            clearTimeout(speechSilenceTimer);
-                            speechSilenceTimer = setTimeout(() => {
-                                if (voiceMode === 'WAKE' && command) {
-                                    wakeTriggerCooldown = true;
-                                    setTimeout(() => { wakeTriggerCooldown = false; }, 2000);
-                                    appendMessage('User', command);
-                                    sendToJarvis(command);
-                                }
-                            }, 2200);
-                        }
-                        return;
-                    }
-                } else if (voiceMode === 'COMMAND') {
-                    // Reset the silence timeout on EVERY spoken word so sentences are never cut off prematurely
-                    clearTimeout(commandTimeoutTimer);
-                    statusText.innerText = `HEARD: "${fullTranscript}"`;
-
-                    const cleanText = fullTranscript.replace(/\b(?:jarvis|hey jarvis|ian|computer)\b[,:.!]?\s*/i, '').trim();
-
-                    if (cleanText) {
-                        clearTimeout(speechSilenceTimer);
-                        // Debounce by 1500ms on final chunk or 2500ms on interim
-                        const waitTime = isFinal ? 1500 : 2500;
-                        speechSilenceTimer = setTimeout(() => {
-                            if (voiceMode === 'COMMAND' && cleanText) {
-                                setVoiceMode('WAKE');
-                                appendMessage('User', cleanText);
-                                sendToJarvis(cleanText);
-                            }
-                        }, waitTime);
-                    }
-                }
+                processTranscript(fullTranscript, isFinal);
             };
 
             recognition.onerror = (e) => {
@@ -798,16 +1065,23 @@
             }
         }
 
-        function toggleConversationMode() {
-            conversationModeEnabled = !conversationModeEnabled;
+        // Shared by the button (toggleConversationMode) and a spoken "turn on/off
+        // conversation mode" (see sendToJarvis's data.setConversationMode) — either
+        // way it applies starting with the next reply; if a conversation is already
+        // in COMMAND mode right now, this leaves it be rather than yanking state
+        // mid-turn.
+        function applyConversationMode(enabled) {
+            conversationModeEnabled = enabled;
             const btn = document.getElementById('conversation-toggle');
             if (btn) {
                 btn.innerText = conversationModeEnabled ? '💬 Conversation Mode: ON' : '💬 Conversation Mode: OFF';
                 btn.style.color = conversationModeEnabled ? '#ff9900' : '#8bbdcc';
                 btn.style.borderColor = conversationModeEnabled ? 'rgba(255,153,0,0.6)' : 'rgba(139,189,204,0.4)';
             }
-            // Applies starting with the next reply — if a conversation is already in
-            // COMMAND mode right now, leave it be rather than yanking state mid-turn.
+        }
+
+        function toggleConversationMode() {
+            applyConversationMode(!conversationModeEnabled);
         }
 
         function toggleWakeMode() {
@@ -925,6 +1199,11 @@
                 if (typeof data.recording === 'boolean' && data.recording !== inputRecordingActive) {
                     inputRecordingActive = data.recording;
                     updateRecordButton(data.recordingTargetApp);
+                }
+                // "Jarvis, turn on/off conversation mode" — server can't touch this
+                // browser-only setting directly, so it hands back a flag instead.
+                if (typeof data.setConversationMode === 'boolean') {
+                    applyConversationMode(data.setConversationMode);
                 }
 
                 // Wake word is required for every normal turn, as before. The only

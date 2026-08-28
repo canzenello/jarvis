@@ -13,6 +13,7 @@
     "start": "node dist/jarvis-cli.js",
     "web": "node dist/server.js",
     "web:dev": "ts-node server.ts",
+    "tray": "electron electron/main.js",
     "dev": "ts-node jarvis-cli.ts",
     "lint": "eslint *.ts --ext ts",
     "test": "echo \"Tests not implemented yet\" && exit 0",
@@ -49,6 +50,7 @@
     "@types/screenshot-desktop": "^1.15.0",
     "@typescript-eslint/eslint-plugin": "^8.39.0",
     "@typescript-eslint/parser": "^8.39.0",
+    "electron": "^44.0.0",
     "eslint": "^8.56.0",
     "ts-node": "^10.9.2",
     "typescript": "^5.8.3"

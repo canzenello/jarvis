@@ -15,6 +15,10 @@ piper/
 *.onnx
 *.onnx.json
 
+# Downloaded whisper.cpp binary + speech model (local STT for the Electron tray
+# app — see electron/whisper-runner.js). Fetched by the setup step, not committed.
+*/electron/whisper/
+
 # Audio & Image Dumps
 *.wav
 *.mp3
