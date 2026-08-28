@@ -325,6 +325,21 @@ async function focusWindow(windowTitle?: string, processName?: string): Promise<
     }
 }
 
+// SetForegroundWindow returning success only means Windows has RECORDED the new
+// foreground window — it doesn't mean DWM has finished repainting it on screen
+// yet, especially when the window was previously fully obscured behind another
+// (observed: a click immediately after focusing Firefox away from a full-screen
+// VS Code window landed on nothing — no navigation — even though the coordinate,
+// DPI-awareness, and focus call were all independently verified correct; a clean
+// manual replication with natural delays between each step worked every time).
+// A short settle delay after focusing, before the click fires, is the standard
+// fix for this class of UI-automation race.
+async function focusWindowAndSettle(windowTitle?: string, processName?: string): Promise<{ focused: boolean; title?: string }> {
+    const result = await focusWindow(windowTitle, processName);
+    if (result.focused) await new Promise((r) => setTimeout(r, 250));
+    return result;
+}
+
 // Translates a friendly combo like "ctrl+shift+tab" into WScript.Shell SendKeys
 // syntax ("^+{TAB}"). SendKeys has no way to express the Windows key, so Win+*
 // combos aren't supported here — use focus_window for switching apps instead of
@@ -388,10 +403,12 @@ const DPI_AWARE_PS_PREFIX = `Add-Type -MemberDefinition '[DllImport("user32.dll"
 
 async function getCursorPosition(): Promise<{ x: number; y: number }> {
     try {
-        const { stdout } = await execPromise(
-            `powershell -NoProfile -Command "${DPI_AWARE_PS_PREFIX}Add-Type -AssemblyName System.Windows.Forms; $p = [System.Windows.Forms.Cursor]::Position; Write-Output \\"$($p.X),$($p.Y)\\""`,
-            { windowsHide: true }
-        );
+        // execFile, not exec — see the comment on execFilePromise's declaration.
+        // exec() routes through cmd.exe, which re-tokenizes this whole quote-heavy
+        // script and can silently mangle it; execFile hands the script to
+        // powershell.exe as a single argv element with no shell involved.
+        const script = `${DPI_AWARE_PS_PREFIX}Add-Type -AssemblyName System.Windows.Forms; $p = [System.Windows.Forms.Cursor]::Position; Write-Output "$($p.X),$($p.Y)"`;
+        const { stdout } = await execFilePromise('powershell', ['-NoProfile', '-Command', script], { windowsHide: true });
         const [x, y] = stdout.trim().split(',').map(Number);
         return { x: x || 0, y: y || 0 };
     } catch (e) {
@@ -402,8 +419,21 @@ async function getCursorPosition(): Promise<{ x: number; y: number }> {
 // Shared by ui_click and click_element so there's exactly one place that actually
 // moves the mouse and clicks.
 async function performMouseClick(x: number, y: number): Promise<void> {
-    const clickScript = `[Win32.Win32MouseEvent]::mouse_event(0x0002, 0, 0, 0, 0); [Win32.Win32MouseEvent]::mouse_event(0x0004, 0, 0, 0, 0);`;
-    await execPromise(`powershell -Command "${DPI_AWARE_PS_PREFIX}[Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${x}, ${y}); Add-Type -MemberDefinition '[DllImport(\\"user32.dll\\")] public static extern void mouse_event(int dwFlags, int dx, int dy, int cButtons, int dwExtraInfo);' -Name \\"Win32MouseEvent\\" -Namespace \\"Win32\\" -PassThru; ${clickScript}"`);
+    // A zero-delay mouse_event down immediately followed by up was observed to
+    // silently fail to register as a click in Firefox specifically — coordinate,
+    // DPI-awareness, and window focus all independently verified correct, and a
+    // manual replication of this exact script but with a 50ms gap between down
+    // and up worked every time, while the instant down/up version never did.
+    // Give every click a real (if tiny) press duration instead of an instantaneous
+    // down+up, matching how an actual physical click behaves.
+    //
+    // execFile, not exec (see execFilePromise's declaration comment) — this script
+    // is dense with nested single/double quotes (Add-Type's DllImport signature,
+    // New-Object, etc.), exactly the shape that exec()'s cmd.exe re-tokenization
+    // silently corrupts. Passed as one argv element via execFile, none of that
+    // quoting needs escaping for a shell at all — PowerShell parses it directly.
+    const script = `${DPI_AWARE_PS_PREFIX}[Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${x}, ${y}); Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(int dwFlags, int dx, int dy, int cButtons, int dwExtraInfo);' -Name "Win32MouseEvent" -Namespace "Win32" -PassThru; [Win32.Win32MouseEvent]::mouse_event(0x0002, 0, 0, 0, 0); Start-Sleep -Milliseconds 50; [Win32.Win32MouseEvent]::mouse_event(0x0004, 0, 0, 0, 0);`;
+    await execFilePromise('powershell', ['-NoProfile', '-Command', script], { windowsHide: true });
 }
 
 // Ranks how well a live UI element's name matches a plain-language description
@@ -481,15 +511,30 @@ function resolveWindowHint(hint: string, windows: IOpenWindow[]): IOpenWindow | 
 // real cross-app corruption — every generic "click the search bar" reused
 // Spotify's coordinate no matter what window was actually meant. EXACT key match
 // only, and if that memory was scoped to a window, only trust it for a call that
-// resolves to that same window — no window info at all is NOT treated as a free pass.
-function findKnownElement(elementKey: string, windowTitle?: string): IKnownUIElement | null {
+// resolves to that same window.
+//
+// A caller giving NO window hint at all used to be an automatic reject too — but
+// that broke completely ordinary follow-up phrasing like "click the google on my
+// bookmark bar" (nobody names the app when they're already looking at it):
+// with no hint, resolvedWindow stayed null, the live UI scan fell back to
+// whatever window happened to be focused (observed: VS Code), and matched some
+// unrelated element there ("Go" menu) instead of ever considering the exact,
+// already-known Firefox position. Now: no hint given is fine as long as the
+// remembered window is still actually open somewhere (adjustForWindowMovement
+// re-anchors it if it moved) — an explicit hint naming a DIFFERENT window is
+// still rejected, same as before.
+function findKnownElement(elementKey: string, windowTitle: string | undefined, windows: IOpenWindow[]): IKnownUIElement | null {
     const known = loadUIElements()[elementKey];
     if (!known) return null;
     if (known.windowTitle) {
-        if (!windowTitle) return null;
         const w1 = known.windowTitle.toLowerCase();
-        const w2 = windowTitle.toLowerCase();
-        if (!w1.includes(w2) && !w2.includes(w1)) return null;
+        if (windowTitle) {
+            const w2 = windowTitle.toLowerCase();
+            if (!w1.includes(w2) && !w2.includes(w1)) return null;
+        } else {
+            const stillOpen = windows.some(w => !w.minimized && normalizeTitleForMatch(w.title).toLowerCase().includes(w1));
+            if (!stillOpen) return null;
+        }
     }
     return known;
 }
@@ -535,7 +580,7 @@ async function executeClickElement(args: any, userInput: string): Promise<string
     const isCorrecting = isDissatisfactionQuery(userInput);
 
     if (!isCorrecting) {
-        const known = findKnownElement(elementKey, windowTitle);
+        const known = findKnownElement(elementKey, windowTitle, windows);
         if (known) {
             const { x, y } = adjustForWindowMovement(known, windows);
             // performMouseClick is a raw hardware click at a screen coordinate — it
@@ -546,7 +591,7 @@ async function executeClickElement(args: any, userInput: string): Promise<string
             // Code if VS Code happens to be in front. Bring the target window
             // forward first so the coordinate is guaranteed to hit the right app.
             const focusTitle = windowTitle || known.windowTitle;
-            if (focusTitle) await focusWindow(focusTitle);
+            if (focusTitle) await focusWindowAndSettle(focusTitle);
             await performMouseClick(x, y);
             lastUIClickAttempt = { name: elementKey, x, y, timestamp: Date.now() };
             const movedNote = (x !== known.x || y !== known.y) ? ' — re-anchored, its window moved since I last clicked it' : '';
@@ -584,7 +629,7 @@ async function executeClickElement(args: any, userInput: string): Promise<string
     const anchorWindow = resolvedWindow || findWindowContainingPoint(best.x, best.y, windows);
     // Same reasoning as the remembered-position path above: raise the target window
     // before clicking so an overlapping window on top doesn't steal the click.
-    if (anchorWindow?.title) await focusWindow(anchorWindow.title);
+    if (anchorWindow?.title) await focusWindowAndSettle(anchorWindow.title);
     await performMouseClick(best.x, best.y);
     saveUIElement(elementKey, best.x, best.y, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined);
     lastUIClickAttempt = { name: elementKey, x: best.x, y: best.y, timestamp: Date.now() };
@@ -4048,6 +4093,15 @@ async function handleToolCalls(message: any, userInput: string, config: IConfig,
         if (elementName) {
             lastUIClickAttempt = { name: elementName, x: clickX, y: clickY, timestamp: Date.now() };
         }
+
+        // Same reasoning as click_element: a raw coordinate click hits whatever's
+        // topmost on screen, so bring the target window forward first — this branch
+        // used to skip that entirely and click blind, which is exactly what let an
+        // overlapping window steal a "remembered position" click meant for Firefox.
+        const uiClickFocusTitle = useKnown
+            ? known!.windowTitle
+            : (windowTitleArg || findWindowContainingPoint(clickX, clickY, windows)?.title);
+        if (uiClickFocusTitle) await focusWindowAndSettle(uiClickFocusTitle);
 
         await performMouseClick(clickX, clickY);
         const positionLabel = isCorrectingThisElement ? 'corrected position, overwriting the old one' : (useKnown ? (wasReanchored ? 're-anchored position, its window moved' : 'remembered position') : 'newly learned');

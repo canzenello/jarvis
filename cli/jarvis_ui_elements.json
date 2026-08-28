@@ -15,10 +15,10 @@
     "windowY": 0
   },
   "google taskbar icon": {
-    "x": 773,
-    "y": 28,
-    "windowTitle": "Mozilla Firefox",
-    "windowX": -6,
+    "x": 854,
+    "y": 124,
+    "windowTitle": "Blog - Mozilla Firefox",
+    "windowX": 0,
     "windowY": 0
   },
   "google search bar": {
@@ -62,5 +62,26 @@
     "windowTitle": "Blog - Mozilla Firefox",
     "windowX": 0,
     "windowY": 0
+  },
+  "google on my taskbar": {
+    "x": 854,
+    "y": 124,
+    "windowTitle": "Blog - Mozilla Firefox",
+    "windowX": 0,
+    "windowY": 0
+  },
+  "google on my bookmark bar": {
+    "x": 854,
+    "y": 124,
+    "windowTitle": "Blog - Mozilla Firefox",
+    "windowX": 0,
+    "windowY": 0
+  },
+  "address bar": {
+    "x": 716,
+    "y": 58,
+    "windowTitle": "firefox",
+    "windowX": 32,
+    "windowY": 32
   }
 }
