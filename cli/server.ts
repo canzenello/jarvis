@@ -4,7 +4,7 @@ import fetch from 'node-fetch';
 import axios from 'axios';
 import * as cheerio from 'cheerio';
 import * as path from 'path';
-import { exec, spawn } from 'child_process';
+import { exec, spawn, ChildProcess } from 'child_process';
 import { promisify } from 'util';
 import * as fs from 'fs';
 import { ImapFlow } from 'imapflow';
@@ -89,7 +89,27 @@ interface IUserProfile {
     updatedAt?: string;
 }
 
-let chatHistory: IMessage[] = [];
+function loadChatHistory(): IMessage[] {
+    try {
+        if (!fs.existsSync(CHAT_HISTORY_FILE)) return [];
+        const data = fs.readFileSync(CHAT_HISTORY_FILE, 'utf8');
+        const parsed = safeJsonParse(data);
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+function saveChatHistory(): void {
+    try {
+        fs.writeFileSync(CHAT_HISTORY_FILE, JSON.stringify(chatHistory, null, 2), 'utf8');
+    } catch (e) {}
+}
+
+// Persisted across restarts — a dev server restart (frequent while iterating)
+// used to silently wipe this, which is why JARVIS would claim "this is the start
+// of our conversation" even mid-session.
+let chatHistory: IMessage[] = loadChatHistory();
 let lastSpotifyQuery = '';
 let lastPlayedPlaylist: {
     id: string;
@@ -98,12 +118,14 @@ let lastPlayedPlaylist: {
     firstTrackTitle?: string;
     timestamp: number;
 } | null = null;
+let lastUIClickAttempt: { name: string; x: number; y: number; timestamp: number } | null = null;
 const BASE_DIR = __dirname.endsWith('dist') ? path.join(__dirname, '..') : __dirname;
 const ACTION_MEMORY_FILE = path.join(BASE_DIR, 'jarvis_action_memory.json');
 const SKILLS_FILE = path.join(BASE_DIR, 'jarvis_skills.json');
 const RULES_FILE = path.join(BASE_DIR, 'jarvis_rules.json');
 const USER_PROFILE_FILE = path.join(BASE_DIR, 'jarvis_user_profile.json');
 const SPOTIFY_USER_AUTH_FILE = path.join(BASE_DIR, 'jarvis_spotify_user_auth.json');
+const CHAT_HISTORY_FILE = path.join(BASE_DIR, 'jarvis_chat_history.json');
 
 let actionMemories: IActionMemoryEntry[] = [];
 let learnedSkills: ILearnedSkill[] = [];
@@ -119,8 +141,11 @@ let latestLiveFrame: {
     ocrText?: string | undefined;
 } | null = null;
 
-const MAX_HISTORY_MESSAGES = 2;
-const MAX_HISTORY_CHARS = 1200;
+// Was 2 messages / 1200 chars — that kept only the single most recent exchange,
+// so JARVIS was effectively amnesiac even mid-session, not just across restarts.
+// This keeps a real working window of recent conversation instead.
+const MAX_HISTORY_MESSAGES = 40;
+const MAX_HISTORY_CHARS = 12000;
 
 function pruneChatHistory(): void {
     if (chatHistory.length > MAX_HISTORY_MESSAGES) {
@@ -131,6 +156,7 @@ function pruneChatHistory(): void {
         const removed = chatHistory.shift();
         totalChars -= removed?.content?.length || 0;
     }
+    saveChatHistory();
 }
 
 // App Discovery State
@@ -141,10 +167,15 @@ let discoveryState: {
     candidates: Array<{name: string, path: string}>
 } = { app: '', baseline: [], active: false, candidates: [] };
 
+// Restricted to processes with a visible top-level window. Discovery Mode uses these
+// to spot the app the user just opened by hand — without this filter, every headless
+// helper process (including the powershell/cmd children this app itself spawns to run
+// Get-Process) shows up as a "new PID" each poll and gets misreported as a candidate.
 async function getRunningProcessIds(): Promise<number[]> {
     try {
-        const { stdout } = await execPromise(`powershell -Command "Get-Process | Select-Object -ExpandProperty Id"`);
-        return stdout.trim().split(/\s+/).map(Number);
+        const { stdout } = await execPromise(`powershell -Command "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -ExpandProperty Id"`);
+        const trimmed = stdout.trim();
+        return trimmed ? trimmed.split(/\s+/).map(Number) : [];
     } catch (e) {
         return [];
     }
@@ -152,7 +183,7 @@ async function getRunningProcessIds(): Promise<number[]> {
 
 async function getProcessInfo(id: number): Promise<{path: string, name: string} | null> {
     try {
-        const cmd = `powershell -Command "Get-Process -Id ${id} | Select-Object -Property Path, Name | ConvertTo-Json"`;
+        const cmd = `powershell -Command "Get-Process -Id ${id} | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -Property Path, Name | ConvertTo-Json"`;
         const { stdout } = await execPromise(cmd);
         const data = JSON.parse(stdout);
         if (data && data.Name) {
@@ -191,6 +222,158 @@ function saveUIElement(name: string, x: number, y: number, app?: string | undefi
     const elements = loadUIElements();
     elements[name.toLowerCase()] = { x, y, app };
     fs.writeFileSync(UI_ELEMENTS_FILE, JSON.stringify(elements, null, 2));
+}
+
+interface IUIAutomationElement {
+    name: string;
+    type: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+}
+
+// Queries the real Windows accessibility tree instead of making the model guess
+// pixel coordinates from a screenshot. Chromium/CEF-based apps (Spotify, most
+// Electron apps) often expose a sparse or empty tree unless accessibility mode is
+// on — that's a genuine platform limitation, not a bug, so an empty result here
+// means "fall back to teaching the position via the screenshot," not "retry harder."
+async function getCursorPosition(): Promise<{ x: number; y: number }> {
+    try {
+        const { stdout } = await execPromise(
+            `powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $p = [System.Windows.Forms.Cursor]::Position; Write-Output \\"$($p.X),$($p.Y)\\""`,
+            { windowsHide: true }
+        );
+        const [x, y] = stdout.trim().split(',').map(Number);
+        return { x: x || 0, y: y || 0 };
+    } catch (e) {
+        return { x: 0, y: 0 };
+    }
+}
+
+async function getUIElementTree(processName?: string): Promise<IUIAutomationElement[]> {
+    const scriptPath = path.join(BASE_DIR, 'scripts', 'get-ui-elements.ps1');
+    try {
+        const args = processName ? `-ProcessName '${processName.replace(/'/g, "''")}'` : '';
+        const { stdout } = await execPromise(
+            `powershell -NoProfile -ExecutionPolicy Bypass -File "${scriptPath}" ${args}`,
+            { windowsHide: true, timeout: 15000 }
+        );
+        const parsed = safeJsonParse(stdout.trim());
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (e: any) {
+        console.error(chalk.red(`[UI Automation]: query failed: ${e.message}`));
+        return [];
+    }
+}
+
+// --- Input recording (click/keystroke observation for teaching) ---
+// OFF by default, only starts when explicitly toggled on from the UI. Scoped to
+// whichever app was in focus at start time (the recorder script itself filters
+// events to that app — nothing from other windows ever reaches this process).
+// Deliberately in-memory only: never written to disk, capped ring buffer, cleared
+// on stop/restart. This is for "what did the user just click/type" in-session
+// learning context, not a persistent log.
+interface IInputEvent {
+    type: 'click' | 'key';
+    x?: number;
+    y?: number;
+    key?: string;
+    app: string;
+    t: number;
+}
+
+let inputRecorderProcess: ChildProcess | null = null;
+let inputRecorderTargetApp = '';
+let recordedInputEvents: IInputEvent[] = [];
+const MAX_RECORDED_INPUT_EVENTS = 300;
+
+function isInputRecordingActive(): boolean {
+    return inputRecorderProcess !== null;
+}
+
+function startInputRecording(targetApp: string): { started: boolean; targetApp: string } {
+    if (inputRecorderProcess) {
+        return { started: true, targetApp: inputRecorderTargetApp };
+    }
+    const scriptPath = path.join(BASE_DIR, 'scripts', 'input-recorder.ps1');
+    const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath];
+    if (targetApp) args.push('-TargetApp', targetApp);
+
+    const proc = spawn('powershell', args, { windowsHide: true });
+    inputRecorderTargetApp = targetApp;
+    recordedInputEvents = [];
+
+    let buffer = '';
+    proc.stdout.on('data', (chunk: Buffer) => {
+        buffer += chunk.toString();
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            const parsed = safeJsonParse(trimmed);
+            if (parsed && parsed.type) {
+                recordedInputEvents.push(parsed);
+                if (recordedInputEvents.length > MAX_RECORDED_INPUT_EVENTS) {
+                    recordedInputEvents.shift();
+                }
+            }
+        }
+    });
+    proc.on('exit', () => {
+        if (inputRecorderProcess === proc) inputRecorderProcess = null;
+    });
+    proc.on('error', (e) => {
+        console.error(chalk.red(`[Input Recorder]: process error: ${e.message}`));
+        if (inputRecorderProcess === proc) inputRecorderProcess = null;
+    });
+
+    inputRecorderProcess = proc;
+    console.log(chalk.cyan(`[Input Recorder]: Started, scoped to "${targetApp || 'any app'}"`));
+    return { started: true, targetApp };
+}
+
+function stopInputRecording(): void {
+    if (inputRecorderProcess) {
+        inputRecorderProcess.kill();
+        inputRecorderProcess = null;
+        console.log(chalk.cyan(`[Input Recorder]: Stopped`));
+    }
+}
+
+// Turns the raw event stream into a compact, readable summary for the model —
+// consecutive keys collapse into a typed word so it reads as "typed 'lofi'"
+// rather than four separate single-character lines.
+function summarizeRecentInput(maxEvents: number = 60): string {
+    if (recordedInputEvents.length === 0) return 'No input has been observed yet.';
+
+    const recent = recordedInputEvents.slice(-maxEvents);
+    const lines: string[] = [];
+    let currentWord = '';
+
+    const flushWord = () => {
+        if (currentWord) {
+            lines.push(`Typed "${currentWord}"`);
+            currentWord = '';
+        }
+    };
+
+    for (const evt of recent) {
+        if (evt.type === 'click') {
+            flushWord();
+            lines.push(`Clicked at (${evt.x}, ${evt.y}) in ${evt.app}`);
+        } else if (evt.type === 'key') {
+            if (evt.key && evt.key.length === 1) {
+                currentWord += evt.key;
+            } else {
+                flushWord();
+                lines.push(`Pressed ${evt.key} in ${evt.app}`);
+            }
+        }
+    }
+    flushWord();
+    return lines.join('\n');
 }
 
 function loadAppPaths(): Record<string, string> {
@@ -381,13 +564,34 @@ function getToolDefinitions() {
         {
             type: "function",
             function: {
-                name: "ui_click",
-                description: "Click at specific screen coordinates (X, Y)",
+                name: "recall_recent_input",
+                description: "See a summary of the clicks and keystrokes the user has performed since input recording was turned on (via the RECORD toggle in the UI) — e.g. 'Clicked at (270, 41) in Spotify', 'Typed \"lofi\"'. Use this when the user is showing/teaching you something by clicking and typing, to learn what they did. Returns a message saying recording is off if it hasn't been enabled."
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "inspect_ui_elements",
+                description: "Get the EXACT positions and names of clickable elements in the current foreground window (or a named app) via Windows accessibility APIs — this is real coordinate data, not a guess. Call this BEFORE ui_click whenever the target element has no remembered position yet, instead of estimating pixels from a screenshot. Returns an empty list for apps with limited accessibility support (e.g. Spotify/Electron apps sometimes) — if empty, fall back to asking the user to teach the position by clicking on a screenshot.",
                 parameters: {
                     type: "object",
                     properties: {
-                        x: { type: "number" },
-                        y: { type: "number" }
+                        app: { type: "string", description: "Process name of the app to inspect, e.g. 'Spotify', 'chrome', 'notepad'. Omit to inspect whatever window currently has focus." }
+                    }
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "ui_click",
+                description: "Click at specific screen coordinates (X, Y) that you locate by looking at the attached screenshot. Always also pass 'name' — a short label for the element (e.g. 'spotify search bar', 'liked songs sidebar item'). If that name was clicked before, its remembered position is used automatically (more reliable than re-guessing from pixels); otherwise your x/y guess is saved under that name for next time.",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        x: { type: "number", description: "X pixel coordinate from the screenshot (used if this named element hasn't been learned yet)" },
+                        y: { type: "number", description: "Y pixel coordinate from the screenshot (used if this named element hasn't been learned yet)" },
+                        name: { type: "string", description: "Short stable label for this UI element so its position is remembered and reused, e.g. 'spotify search bar'" }
                     },
                     required: ["x", "y"]
                 }
@@ -1029,12 +1233,32 @@ async function getSpotifyDeviceId(): Promise<string | null> {
     }
 }
 
+// Checks what Spotify is ACTUALLY playing against what we told it to play. A play
+// call returning 204 only means "Spotify accepted the request" — it does not mean
+// playback actually switched (this is exactly how "JARVIS said X but Y is playing"
+// keeps happening: every layer so far trusted a non-error response as success).
+async function verifySpotifyPlayback(expected: { context_uri?: string; uris?: string[] }, token: string): Promise<boolean> {
+    try {
+        const res = await axios.get('https://api.spotify.com/v1/me/player/currently-playing', {
+            headers: { 'Authorization': `Bearer ${token}` },
+            timeout: 8000
+        });
+        if (!res.data) return false; // 204 No Content — nothing is playing at all
+        if (expected.context_uri) return res.data.context?.uri === expected.context_uri;
+        if (expected.uris && expected.uris.length > 0) return res.data.item?.uri === expected.uris[0];
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
 // Starts real playback via the official Spotify Web API instead of the
 // kill-and-relaunch protocol-handler hack. This is what actually fixes "wrong
 // track / no queue" — a context_uri play keeps full playlist context and queue,
 // which spotify:track:ID launched through the desktop client does not.
 // Returns false (never throws) whenever the caller should fall back to the old
-// mechanism — no logged-in user, or no reachable Spotify Connect device.
+// mechanism — no logged-in user, no reachable Spotify Connect device, OR the play
+// call was accepted but playback couldn't be VERIFIED even after one retry.
 async function playViaSpotifyWebApi(payload: { context_uri?: string; uris?: string[]; offset?: { position: number } }): Promise<boolean> {
     const token = await getSpotifyUserAccessToken();
     if (!token) return false;
@@ -1042,18 +1266,42 @@ async function playViaSpotifyWebApi(payload: { context_uri?: string; uris?: stri
     const deviceId = await getSpotifyDeviceId();
     if (!deviceId) return false;
 
-    try {
+    const attemptPlay = async () => {
         await axios.put(
             `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(deviceId)}`,
             payload,
             { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }, timeout: 8000 }
         );
-        console.log(chalk.cyan(`[Spotify Web API]: Playback started directly (device ${deviceId})`));
-        return true;
+    };
+
+    try {
+        await attemptPlay();
     } catch (e: any) {
-        console.error(chalk.red(`[Spotify Web API]: play failed (${e.response?.status || ''}): ${e.message}`));
+        console.error(chalk.red(`[Spotify Web API]: play call failed (${e.response?.status || ''}): ${e.message}`));
         return false;
     }
+
+    // Give Spotify Connect a moment to actually start streaming, then confirm.
+    await new Promise(r => setTimeout(r, 1200));
+    let verified = await verifySpotifyPlayback(payload, token);
+
+    if (!verified) {
+        console.log(chalk.yellow(`[Spotify Web API]: Playback not verified on first attempt, retrying once...`));
+        try {
+            await attemptPlay();
+            await new Promise(r => setTimeout(r, 1200));
+            verified = await verifySpotifyPlayback(payload, token);
+        } catch (e) {
+            verified = false;
+        }
+    }
+
+    if (verified) {
+        console.log(chalk.cyan(`[Spotify Web API]: Playback verified (device ${deviceId})`));
+    } else {
+        console.error(chalk.red(`[Spotify Web API]: Playback could not be verified after retry — reporting failure instead of a false success.`));
+    }
+    return verified;
 }
 
 let cachedSpotifyUserId: string | null = null;
@@ -1092,20 +1340,16 @@ async function playLikedSongsPlaylist(): Promise<string> {
 
     // Preferred: Spotify's own "Liked Songs" playlist context — the same context
     // the desktop/mobile client uses when you hit play on that screen yourself.
-    try {
-        const userId = await getSpotifyUserId(token);
-        if (userId) {
-            await axios.put(
-                `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(deviceId)}`,
-                { context_uri: `spotify:user:${userId}:collection` },
-                { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }, timeout: 8000 }
-            );
+    // Routed through playViaSpotifyWebApi so it gets the same verify-and-retry
+    // check as everything else — a 204 response alone isn't proof it played.
+    const userId = await getSpotifyUserId(token);
+    if (userId) {
+        const played = await playViaSpotifyWebApi({ context_uri: `spotify:user:${userId}:collection` });
+        if (played) {
             lastSpotifyQuery = 'liked songs';
-            console.log(chalk.cyan(`[Spotify]: Playing Liked Songs via collection context`));
             return "Now playing through your Liked Songs playlist, Sir.";
         }
-    } catch (e: any) {
-        console.error(chalk.red(`[Spotify]: Liked Songs collection context failed (${e.response?.status || ''}): ${e.message}`));
+        console.log(chalk.yellow(`[Spotify]: Liked Songs collection context unverified — falling back to a real track queue.`));
         // The collection context isn't officially documented on this endpoint —
         // fall through to building a real queue directly from the tracks instead.
     }
@@ -1129,14 +1373,12 @@ async function playLikedSongsPlaylist(): Promise<string> {
         const uris = (tracksRes.data?.items || []).map((item: any) => item.track?.uri).filter(Boolean);
         if (uris.length === 0) return "I couldn't build a queue from your Liked Songs, Sir.";
 
-        await axios.put(
-            `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(deviceId)}`,
-            { uris },
-            { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }, timeout: 8000 }
-        );
+        const played = await playViaSpotifyWebApi({ uris });
         lastSpotifyQuery = 'liked songs';
-        console.log(chalk.cyan(`[Spotify]: Playing Liked Songs via ${uris.length}-track queue fallback`));
-        return `Now playing through ${uris.length} songs from your Liked Songs, Sir.`;
+        if (played) {
+            return `Now playing through ${uris.length} songs from your Liked Songs, Sir.`;
+        }
+        return `I sent the command to play ${uris.length} songs from your Liked Songs, Sir, but I couldn't confirm playback actually started — please check Spotify.`;
     } catch (e: any) {
         return `I couldn't play your Liked Songs, Sir: ${e.message}`;
     }
@@ -1181,7 +1423,8 @@ async function playRandomLikedSong(): Promise<string> {
         if (!playedDirectly) {
             await launchSpotifyUri(`spotify:track:${track.id}`);
         }
-        return `I found "${titleFound}" in your Liked Songs and started playback, Sir.`;
+        const confidenceHint = playedDirectly ? '' : ` I've sent the switch command, but please check it actually took — say "wrong" if it didn't.`;
+        return `I found "${titleFound}" in your Liked Songs and started playback, Sir.${confidenceHint}`;
     } catch (e: any) {
         return `I couldn't reach your Liked Songs, Sir: ${e.message}`;
     }
@@ -1346,12 +1589,20 @@ async function executeSpotifyPlay(args: any): Promise<string> {
                 });
 
                 if (!playedDirectly) {
-                    // Extract track list from embed so we can launch a direct track URI
+                    // Same fix as playLikedSongsPlaylist: queue the real tracks through
+                    // the Web API instead of launching a single spotify:track: URI. A lone
+                    // track URI has no playlist context, so Spotify shows that track's
+                    // ALBUM instead of the playlist it came from — queuing the whole
+                    // extracted tracklist as `uris` keeps continuous playback through it.
                     const tracks = await getPlaylistTracksViaEmbed(selectedPlaylistId);
                     console.log(chalk.cyan(`[Spotify]: Extracted ${tracks.length} tracks from playlist embed`));
                     if (tracks.length > 0) {
-                        uri = `spotify:track:${tracks[0].id}`;
-                        lastPlayedPlaylist.firstTrackTitle = tracks[0].title ? ` (starting with "${tracks[0].title}")` : '';
+                        const uris = tracks.map(t => `spotify:track:${t.id}`);
+                        playedDirectly = await playViaSpotifyWebApi({ uris });
+                        if (!playedDirectly) {
+                            uri = uris[0];
+                            lastPlayedPlaylist.firstTrackTitle = tracks[0].title ? ` (starting with "${tracks[0].title}")` : '';
+                        }
                     } else {
                         uri = `spotify:playlist:${selectedPlaylistId}`;
                     }
@@ -1399,14 +1650,20 @@ async function executeSpotifyPlay(args: any): Promise<string> {
             await launchSpotifyUri(uri);
         }
 
+        // playedDirectly means the Web API confirmed actual playback switched —
+        // the fallback launch has no such confirmation, so say so honestly instead
+        // of claiming success we didn't verify (this is exactly how "JARVIS said it
+        // switched but the old track kept playing" happens).
+        const confidenceHint = playedDirectly ? '' : ` I've sent the switch command, but please check it actually took — say "wrong" if it didn't.`;
+
         if (titleFound) {
             if (isPlaylistQuery) {
                 const favHint = isSavedFavorite ? ` from your favorites` : `. (Say "remember this playlist" if you love it!)`;
-                return `I found and started playing the playlist "${titleFound}"${favHint}, Sir.`;
+                return `I found and started playing the playlist "${titleFound}"${favHint}, Sir.${confidenceHint}`;
             }
-            return `I found "${titleFound}" on Spotify and started playback, Sir.`;
+            return `I found "${titleFound}" on Spotify and started playback, Sir.${confidenceHint}`;
         }
-        return `I opened Spotify and searched for "${query}", Sir.`;
+        return `I opened Spotify and searched for "${query}", Sir.${confidenceHint}`;
     } catch (e: any) {
         console.error(chalk.red(`[Spotify] error: ${e.message}`));
         return `I couldn't reach Spotify, Sir. Please make sure it's installed and try again.`;
@@ -3108,11 +3365,25 @@ function buildSystemPromptWithMemory(config: IConfig, currentInput?: string): st
 - When the user says "open 3", "open first url link", "open result 2", call 'open_url' with that search result URL.
 - When the user explicitly asks to read or look at their screen AND no visual image is currently attached to your message, call 'capture_screen'.
 - When the user asks to fetch a specific web URL (http://...), call 'read_web_page'.
+- 🖱️ CLICK-TYPE-DECIDE WORKFLOW: When the user asks you to click something on screen and then act on the outcome (e.g. "click the search bar and type lofi, then play something"), do this as a CHAIN across your own tool calls, not just one step:
+  0. If this element has no remembered position yet (not in KNOWN UI ELEMENTS below), call 'inspect_ui_elements' FIRST to get its exact real coordinates — only estimate pixels from the screenshot yourself if that returns nothing.
+  1. Call 'ui_click' on the element (pass 'name' with a short label for it, e.g. 'spotify search bar', so its position is remembered and reused reliably next time).
+  2. Call 'ui_type' with the text to enter.
+  3. Call 'capture_screen' to see the actual result of what you just typed (search results, a new page, etc.) — do NOT assume it worked.
+  4. Based on what you now see, decide and execute the next action yourself (e.g. spotify_play, another ui_click) — don't just describe what you'd do, do it.
+  Only stop the chain and ask the user when the screen genuinely doesn't show what you expected.
 - Return only the user-facing answer after tools finish. Do not output raw thinking tags to the user.`;
 
     if (lastSearchResults.length > 0) {
         const resultsList = lastSearchResults.map(r => `${r.index}. ${r.title} — ${r.url}`).join('\n');
         base += `\n\n### 🔍 LAST SEARCH RESULTS (for "open N" commands):\n${resultsList}`;
+    }
+
+    const knownElements = loadUIElements();
+    const knownElementNames = Object.keys(knownElements);
+    if (knownElementNames.length > 0) {
+        const elementList = knownElementNames.map(n => `- "${n}"`).join('\n');
+        base += `\n\n### 🎯 KNOWN UI ELEMENTS (call ui_click with this EXACT name to use the precise taught position instead of guessing pixels):\n${elementList}`;
     }
 
     return base;
@@ -3199,10 +3470,58 @@ async function handleToolCalls(message: any, userInput: string, config: IConfig,
         } else {
             result = `Screenshot captured. Saved to: ${ocr.screenshotPath}. URL: ${ocr.screenshotUrl}`;
         }
+    } else if (tool.name === 'recall_recent_input') {
+        result = isInputRecordingActive()
+            ? summarizeRecentInput()
+            : 'Input recording is currently OFF (the user hasn\'t enabled the RECORD toggle in the UI), so I have no observed clicks/keystrokes to report.';
+    } else if (tool.name === 'inspect_ui_elements') {
+        const mousePos = await getCursorPosition();
+        const uiElements = await getUIElementTree(typeof toolArgs.app === 'string' ? toolArgs.app : undefined);
+        if (uiElements.length === 0) {
+            result = `No accessible UI elements found (this app may not expose an accessibility tree — common for Spotify/Electron apps). Cursor is currently at (${mousePos.x}, ${mousePos.y}). Fall back to estimating from the screenshot, or ask the user to teach the position.`;
+        } else {
+            const listing = uiElements.map(el => `- "${el.name}" [${el.type}] at (${el.x}, ${el.y}), size ${el.w}x${el.h}`).join('\n');
+            result = `Found ${uiElements.length} UI elements. Cursor is currently at (${mousePos.x}, ${mousePos.y}).\n${listing}`;
+        }
     } else if (tool.name === 'ui_click') {
+        const elementName = typeof toolArgs.name === 'string' ? toolArgs.name.trim().toLowerCase() : '';
+        const elements = elementName ? loadUIElements() : {};
+        // Exact match first, then a loose substring match — the model won't always
+        // phrase a name identically to how it (or the user) named it last time
+        // (e.g. "spotify search" vs "spotify search bar").
+        let known = elementName ? elements[elementName] : undefined;
+        if (!known && elementName) {
+            const matchKey = Object.keys(elements).find(k => k.includes(elementName) || elementName.includes(k));
+            if (matchKey) known = elements[matchKey];
+        }
+
+        // A remembered position beats a fresh pixel guess — that's the whole point of
+        // naming elements — EXCEPT when the user is actively telling us that exact
+        // attempt was wrong. Without this override, a bad memory could never be fixed:
+        // every retry would just reuse the same stale (wrong) coordinate forever.
+        const isCorrectingThisElement = Boolean(elementName)
+            && lastUIClickAttempt !== null
+            && lastUIClickAttempt.name === elementName
+            && (Date.now() - lastUIClickAttempt.timestamp < 5 * 60 * 1000)
+            && isDissatisfactionQuery(userInput);
+
+        const useKnown = known && !isCorrectingThisElement;
+        const clickX = useKnown ? known!.x : toolArgs.x;
+        const clickY = useKnown ? known!.y : toolArgs.y;
+        if (elementName && !useKnown && typeof toolArgs.x === 'number' && typeof toolArgs.y === 'number') {
+            saveUIElement(elementName, toolArgs.x, toolArgs.y);
+            if (isCorrectingThisElement) {
+                console.log(chalk.yellow(`[UI Click]: Overwriting stale remembered position for "${elementName}" (was ${known!.x},${known!.y}) with correction (${toolArgs.x},${toolArgs.y})`));
+            }
+        }
+        if (elementName) {
+            lastUIClickAttempt = { name: elementName, x: clickX, y: clickY, timestamp: Date.now() };
+        }
+
         const clickScript = `[Win32.Win32MouseEvent]::mouse_event(0x0002, 0, 0, 0, 0); [Win32.Win32MouseEvent]::mouse_event(0x0004, 0, 0, 0, 0);`;
-        await execPromise(`powershell -Command "[Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${toolArgs.x}, ${toolArgs.y}); Add-Type -MemberDefinition '[DllImport(\\"user32.dll\\")] public static extern void mouse_event(int dwFlags, int dx, int dy, int cButtons, int dwExtraInfo);' -Name \\"Win32MouseEvent\\" -Namespace \\"Win32\\" -PassThru; ${clickScript}"`);
-        result = `Clicked at ${toolArgs.x}, ${toolArgs.y}`;
+        await execPromise(`powershell -Command "[Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${clickX}, ${clickY}); Add-Type -MemberDefinition '[DllImport(\\"user32.dll\\")] public static extern void mouse_event(int dwFlags, int dx, int dy, int cButtons, int dwExtraInfo);' -Name \\"Win32MouseEvent\\" -Namespace \\"Win32\\" -PassThru; ${clickScript}"`);
+        const positionLabel = isCorrectingThisElement ? 'corrected position, overwriting the old one' : (useKnown ? 'remembered position' : 'newly learned');
+        result = `Clicked at ${clickX}, ${clickY}${elementName ? ` (${elementName}, ${positionLabel})` : ''}`;
     } else if (tool.name === 'ui_type') {
         await execPromise(`powershell -Command "$obj = New-Object -ComObject WScript.Shell; $obj.SendKeys('${toolArgs.text.replace(/'/g, "''")}{ENTER}')"`);
         result = `Typed: ${toolArgs.text}`;
@@ -3231,8 +3550,11 @@ async function handleToolCalls(message: any, userInput: string, config: IConfig,
         };
     }
 
+    // ui_click / ui_type are deliberately NOT here — they need to flow into the
+    // multi-step agent loop below so the model can click, type, look at the result
+    // (capture_screen), and decide what to do next, all within one user request.
     const instantReturnTools = [
-        'spotify_play', 'spotify_control', 'manage_applications', 'ui_click', 'ui_type',
+        'spotify_play', 'spotify_control', 'manage_applications',
         'set_volume', 'remember_fact', 'recall_fact', 'open_url', 'run_skill',
         'learn_skill', 'learn_rule', 'forget_memory', 'get_system_info', 'check_emails'
     ];
@@ -3412,11 +3734,29 @@ function hasRecentSpotifyActivity(): boolean {
     return !!lastPlayedPlaylist && (Date.now() - lastPlayedPlaylist.timestamp < 5 * 60 * 1000);
 }
 
+function hasRecentUIClickActivity(): boolean {
+    return !!lastUIClickAttempt && (Date.now() - lastUIClickAttempt.timestamp < 5 * 60 * 1000);
+}
+
 // Pure social acknowledgment with nothing actionable in it — must be the WHOLE
 // message, not just contain one of these words, so "thanks, now play music" still
 // goes through normal tool selection.
 function isCasualAcknowledgment(query: string): boolean {
     return /^(?:thanks?(?: you)?(?: so much| very much)?|ty|thx|cool|nice|awesome|great|sweet|perfect|nice one|good job|well done|got it|okay|ok|alright|appreciate it|cheers|noted)[.!?]*$/i.test(query.trim());
+}
+
+// "Watch me click/do/type X" — an explicit spoken request to start teaching is just
+// as deliberate as pressing the RECORD toggle by hand, so it's fine to start input
+// recording directly from it instead of making the user reach for the UI button too.
+function isTeachByWatchingQuery(query: string): boolean {
+    return /\bwatch me\b/i.test(query.trim());
+}
+
+const KNOWN_WATCHABLE_APPS = ['spotify', 'chrome', 'firefox', 'edge', 'discord', 'notepad', 'vscode', 'code'];
+function extractWatchTargetApp(query: string): string {
+    const lower = query.toLowerCase();
+    const found = KNOWN_WATCHABLE_APPS.find(app => lower.includes(app));
+    return found === 'code' ? 'vscode' : (found || '');
 }
 
 function isVisualQuery(query: string): boolean {
@@ -3439,10 +3779,12 @@ async function buildUserMessagePayload(userInput: string): Promise<any> {
         };
     }
 
-    // "That's wrong" right after a playlist switch means: go actually look at what's
-    // on screen before guessing again, same as an explicit "look at my screen" ask.
+    // "That's wrong" right after a playlist switch or a UI click means: go actually
+    // look at what's on screen before guessing again, same as an explicit
+    // "look at my screen" ask.
     const isSpotifyRetry = isDissatisfactionQuery(userInput) && hasRecentSpotifyActivity();
-    const isExplicitScreenQuery = isVisualQuery(userInput) || isSpotifyRetry;
+    const isUIClickRetry = isDissatisfactionQuery(userInput) && hasRecentUIClickActivity();
+    const isExplicitScreenQuery = isVisualQuery(userInput) || isSpotifyRetry || isUIClickRetry;
     const hasFreshLiveFrame = latestLiveFrame && (Date.now() - latestLiveFrame.timestamp < 15000);
 
     if (isExplicitScreenQuery || hasFreshLiveFrame) {
@@ -3495,6 +3837,23 @@ async function buildUserMessagePayload(userInput: string): Promise<any> {
 
 app.get('/api/status', (req, res) => {
     res.json({ discoveryActive: discoveryState.active, candidates: discoveryState.candidates, app: discoveryState.app, hasLiveVision: !!(latestLiveFrame && Date.now() - latestLiveFrame.timestamp < 60000) });
+});
+
+// Input recording (click/keystroke observation) — explicit start/stop from the UI
+// toggle only. Never starts on its own, never persists to disk.
+app.post('/api/input-recording/start', (req, res) => {
+    const targetApp = typeof req.body?.targetApp === 'string' ? req.body.targetApp.trim() : '';
+    const result = startInputRecording(targetApp);
+    res.json(result);
+});
+
+app.post('/api/input-recording/stop', (req, res) => {
+    stopInputRecording();
+    res.json({ stopped: true });
+});
+
+app.get('/api/input-recording/status', (req, res) => {
+    res.json({ active: isInputRecordingActive(), targetApp: inputRecorderTargetApp, eventCount: recordedInputEvents.length });
 });
 
 // One-time browser login so JARVIS can read the user's actual Spotify library
@@ -3678,6 +4037,7 @@ app.post('/api/brain/add', (req, res) => {
 
 app.post('/api/clear', (req, res) => {
     chatHistory = [];
+    saveChatHistory();
     console.log(chalk.cyan(`[JARVIS]: Context history cleared.`));
     res.json({ message: "Context cleared. Persistent memories intact." });
 });
@@ -3693,12 +4053,30 @@ app.post('/api/chat', async (req, res) => {
 
         if (/^(?:clear|reset|clear chat|clear history|reset history|new chat|clear context)$/i.test(userInput.trim())) {
             chatHistory = [];
+            saveChatHistory();
             const clearResponse = "Conversation context has been cleared, Sir. All persistent memories remain intact and accessible.";
             console.log(chalk.cyan(`[JARVIS]: ${clearResponse}`));
             const audioFile = `response_${Date.now()}.wav`;
             const audioPath = path.join(audioDir, audioFile);
             await generateSpeech(clearResponse, audioPath);
-            res.json({ text: clearResponse, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null });
+            res.json({ text: clearResponse, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            return;
+        }
+
+        // "Watch me click/do X" — start recording immediately and give an instant
+        // acknowledgment instead of asking the LLM, which (with zero events captured
+        // yet) has nothing to reason about and tends to guess the message got cut off.
+        if (isTeachByWatchingQuery(userInput)) {
+            const targetApp = extractWatchTargetApp(userInput);
+            const { targetApp: activeTargetApp } = startInputRecording(targetApp);
+            const watchAck = `I'm watching now, Sir${activeTargetApp ? ` — scoped to ${activeTargetApp}` : ''}. Go ahead, then tell me what you did or what to do next.`;
+            console.log(chalk.cyan(`[JARVIS]: ${watchAck}`));
+            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: watchAck });
+            pruneChatHistory();
+            const audioFile = `response_${Date.now()}.wav`;
+            const audioPath = path.join(audioDir, audioFile);
+            await generateSpeech(watchAck, audioPath);
+            res.json({ text: watchAck, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: true, recordingTargetApp: activeTargetApp });
             return;
         }
 
@@ -3717,9 +4095,16 @@ app.post('/api/chat', async (req, res) => {
         // that instead of just apologizing in text or picking an unrelated tool.
         const isSpotifyRetry = isDissatisfactionQuery(userInput) && hasRecentSpotifyActivity();
 
+        // Same idea for "wrong spot" after a ui_click: force a real coordinate lookup
+        // (inspect_ui_elements) instead of letting the model just describe the screen
+        // in text and re-guess pixels again — that's how the same wrong click kept
+        // repeating forever, since ui_click's memory always overrides pixel guesses.
+        const isUIClickRetry = isDissatisfactionQuery(userInput) && hasRecentUIClickActivity();
+
         let toolChoice: any = "auto";
         if (forceDirectAnswer) toolChoice = "none";
         else if (isSpotifyRetry) toolChoice = { type: "function", function: { name: "spotify_play" } };
+        else if (isUIClickRetry) toolChoice = { type: "function", function: { name: "inspect_ui_elements" } };
 
         const response = await fetch(config.llm_endpoint, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -3810,11 +4195,15 @@ app.post('/api/chat', async (req, res) => {
             if (screenMatch) screenshotUrl = `/audio/${screenMatch[1]}`;
         }
 
-        res.json({ text: responseText, audioUrl: `/audio/${audioFile}`, screenshotUrl, screenshotPath, weatherCard });
+        res.json({ text: responseText, audioUrl: `/audio/${audioFile}`, screenshotUrl, screenshotPath, weatherCard, recording: isInputRecordingActive() });
     } catch (error: any) { 
         console.error(chalk.red(`[Error]: ${error.message}`));
         res.status(500).json({ error: error.message }); 
     }
 });
+
+// Never leave the input recorder running as an orphan process across restarts.
+process.on('exit', () => stopInputRecording());
+process.on('SIGINT', () => { stopInputRecording(); process.exit(0); });
 
 app.listen(PORT, () => console.log(chalk.bold.green(`🌐 JARVIS running at http://localhost:${PORT}`)));

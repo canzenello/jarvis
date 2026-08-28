@@ -1,5 +1,5 @@
 {
-  "name": "ian",
+  "name": "doing when",
   "updated": "2025-09-15T19:20:58.417Z",
   "created": "2025-08-07T07:11:41.192Z",
   "favorite_playlists": [
@@ -9,5 +9,6 @@
       "genre": "lofi",
       "savedAt": "2026-08-26T04:56:58.144Z"
     }
-  ]
+  ],
+  "updatedAt": "2026-08-27T23:44:32.860Z"
 }

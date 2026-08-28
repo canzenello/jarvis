@@ -146,6 +146,8 @@
     <div style="display:flex; gap:10px; margin-top:10px; flex-wrap:wrap; justify-content:center;">
         <button id="wake-toggle" onclick="toggleWakeMode()" style="padding:6px 14px; background:#111; color:#00ffcc; border:1px solid rgba(0,255,204,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">Wake Word: ON</button>
         <button id="vision-toggle" onclick="toggleLiveVision()" style="padding:6px 14px; background:#111; color:#bf00ff; border:1px solid rgba(191,0,255,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px; transition:all 0.3s ease;">👁️ Live Vision: OFF</button>
+        <button id="record-toggle" onclick="toggleInputRecording()" title="Watch clicks/keystrokes in one app so JARVIS can learn from what you do. Off by default; never persisted to disk." style="padding:6px 14px; background:#111; color:#8bbdcc; border:1px solid rgba(139,189,204,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px; transition:all 0.3s ease;">⚪ RECORD: OFF</button>
+        <button id="conversation-toggle" onclick="toggleConversationMode()" title="Keep listening between turns instead of requiring the wake word before every line — for a real back-and-forth conversation." style="padding:6px 14px; background:#111; color:#8bbdcc; border:1px solid rgba(139,189,204,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px; transition:all 0.3s ease;">💬 Conversation Mode: OFF</button>
         <button id="brain-btn" onclick="openBrainInspector()" style="padding:6px 14px; background:#111; color:#00e5ff; border:1px solid rgba(0,229,255,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">🧠 Brain</button>
         <button id="clear-btn" onclick="clearConversationContext()" style="padding:6px 14px; background:#111; color:#ffaa00; border:1px solid rgba(255,170,0,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">🧹 Reset Context</button>
     </div>
@@ -290,6 +292,56 @@
         // Live Vision Streaming Logic
         let visionStream = null;
         let visionInterval = null;
+        // Input recording (click/keystroke observation) — off by default, explicit
+        // toggle only, scoped to one app, never persisted to disk (see server.ts).
+        let inputRecordingActive = false;
+        const recordToggle = document.getElementById('record-toggle');
+
+        function updateRecordButton(targetApp) {
+            if (!recordToggle) return;
+            if (inputRecordingActive) {
+                recordToggle.innerText = '🔴 RECORDING: ' + (targetApp ? targetApp.toUpperCase() : 'ANY APP');
+                recordToggle.style.color = '#ff0055';
+                recordToggle.style.borderColor = 'rgba(255,0,85,0.6)';
+            } else {
+                recordToggle.innerText = '⚪ RECORD: OFF';
+                recordToggle.style.color = '#8bbdcc';
+                recordToggle.style.borderColor = 'rgba(139,189,204,0.4)';
+            }
+        }
+
+        async function toggleInputRecording() {
+            if (inputRecordingActive) {
+                await fetch('http://localhost:3000/api/input-recording/stop', { method: 'POST' });
+                inputRecordingActive = false;
+                updateRecordButton();
+                appendMessage('System', 'Input recording stopped.');
+                return;
+            }
+            const targetApp = prompt("Which app should JARVIS watch while you click/type? (e.g. \"Spotify\")\n\nLeave blank to record from ANY app — not recommended, since it'll capture keystrokes in whatever window has focus, including anything unrelated.", 'Spotify');
+            if (targetApp === null) return; // user cancelled
+            const res = await fetch('http://localhost:3000/api/input-recording/start', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ targetApp: targetApp.trim() })
+            });
+            const data = await res.json();
+            inputRecordingActive = true;
+            updateRecordButton(data.targetApp);
+            appendMessage('System', 'Input recording started' + (data.targetApp ? ` (watching "${data.targetApp}" only)` : ' (watching any app)') + '. Say "stop recording" or click the button again to turn it off. Nothing is saved to disk.');
+        }
+
+        // Reflect actual server-side state on page load (in case of a refresh
+        // while recording was left on from a previous page load).
+        (async () => {
+            try {
+                const res = await fetch('http://localhost:3000/api/input-recording/status');
+                const data = await res.json();
+                inputRecordingActive = !!data.active;
+                updateRecordButton(data.targetApp);
+            } catch (e) {}
+        })();
+
         const visionToggle = document.getElementById('vision-toggle');
         const visionPip = document.getElementById('live-vision-pip');
         const visionVideo = document.getElementById('vision-video');
@@ -468,6 +520,10 @@
                     if (pauseBtn) pauseBtn.innerText = "⏸️ PAUSE";
                 } else {
                     audioPlayer.pause();
+                    // Same fix as stopAudioPlayback() — without this, the mic looks
+                    // active (mode WAKE) but silently ignores speech for the ~16
+                    // minutes playAudio() originally suppressed for.
+                    echoSuppressionUntil = Date.now() + 450;
                     setVoiceMode('WAKE');
                     arcReactor.classList.remove('speaking');
                     statusText.innerText = "PAUSED";
@@ -481,6 +537,11 @@
             audioPlayer.currentTime = 0;
             if (audioControls) audioControls.style.display = 'none';
             resetUI();
+            // playAudio() set this to "forever" while speaking; only the natural
+            // onPlaybackFinished path cleared it back down. A manual Stop skipped
+            // that reset, leaving the mic silently ignoring speech for the next
+            // ~16 minutes even though the UI showed it as listening.
+            echoSuppressionUntil = Date.now() + 450;
             setVoiceMode('WAKE');
         }
 
@@ -489,6 +550,11 @@
         let recognition = null;
         let voiceMode = 'WAKE'; // 'WAKE' | 'COMMAND' | 'SPEAKING' | 'MUTED'
         let wakeWordEnabled = true;
+        // When on, JARVIS stays in COMMAND (listening) mode between turns instead of
+        // reverting to requiring the wake word — for a real back-and-forth conversation
+        // instead of "Jarvis" before every single line. Off by default; same idea as
+        // RECORD mode, which also keeps listening while it's active (see sendToJarvis).
+        let conversationModeEnabled = false;
         let isMicRunning = false;
         let commandTimeoutTimer = null;
         let wakeTriggerCooldown = false;
@@ -732,6 +798,18 @@
             }
         }
 
+        function toggleConversationMode() {
+            conversationModeEnabled = !conversationModeEnabled;
+            const btn = document.getElementById('conversation-toggle');
+            if (btn) {
+                btn.innerText = conversationModeEnabled ? '💬 Conversation Mode: ON' : '💬 Conversation Mode: OFF';
+                btn.style.color = conversationModeEnabled ? '#ff9900' : '#8bbdcc';
+                btn.style.borderColor = conversationModeEnabled ? 'rgba(255,153,0,0.6)' : 'rgba(139,189,204,0.4)';
+            }
+            // Applies starting with the next reply — if a conversation is already in
+            // COMMAND mode right now, leave it be rather than yanking state mid-turn.
+        }
+
         function toggleWakeMode() {
             wakeWordEnabled = !wakeWordEnabled;
             const btn = document.getElementById('wake-toggle');
@@ -792,7 +870,8 @@
             image.src = 'http://localhost:3000' + url;
             image.alt = 'Latest JARVIS screenshot';
             image.onclick = teachElement;
-            card.innerHTML = '<strong>SCREEN CAPTURE</strong>';
+            image.title = 'Click on any part of this screenshot to teach JARVIS its exact position';
+            card.innerHTML = '<strong>SCREEN CAPTURE</strong> <span style="color:#8bbdcc; font-size:0.65rem; font-weight:normal;">— click anywhere on the image below to teach JARVIS a precise click target</span>';
             card.appendChild(image);
             if (filePath) {
                 const pathText = document.createElement('span');
@@ -804,11 +883,11 @@
             chatLog.scrollTop = chatLog.scrollHeight;
         }
 
-        function resetUI() {
+        function resetUI(mode = 'WAKE') {
             arcReactor.classList.remove('listening', 'speaking');
             if (audioControls) audioControls.style.display = 'none';
             if (pauseBtn) pauseBtn.innerText = "⏸️ PAUSE";
-            setVoiceMode('WAKE');
+            setVoiceMode(mode);
         }
 
         window.addEventListener('keydown', (e) => {
@@ -841,8 +920,20 @@
                 if (data.weatherCard) appendWeatherCard(data.weatherCard);
                 if (data.screenshotUrl) appendScreenshotCard(data.screenshotUrl, data.screenshotPath);
 
-                if (data.audioUrl) playAudio(data.audioUrl);
-                else resetUI();
+                // Sync the RECORD button in case this turn auto-started/stopped recording
+                // (e.g. a spoken "watch me" — see server.ts) rather than the button itself.
+                if (typeof data.recording === 'boolean' && data.recording !== inputRecordingActive) {
+                    inputRecordingActive = data.recording;
+                    updateRecordButton(data.recordingTargetApp);
+                }
+
+                // Wake word is required for every normal turn, as before. The only
+                // exception is while actively teaching (RECORD on) or with Conversation
+                // Mode explicitly turned on — then stay in COMMAND so a follow-up like
+                // answering "yes" doesn't need "Jarvis" said again first.
+                const nextMode = (conversationModeEnabled || inputRecordingActive) ? 'COMMAND' : 'WAKE';
+                if (data.audioUrl) playAudio(data.audioUrl, nextMode);
+                else resetUI(nextMode);
             } catch (error) {
                 console.error("API Error:", error);
                 appendMessage('System', `Error: ${error.message}`);

@@ -1,0 +1,26 @@
+[
+  {
+    "role": "user",
+    "content": "Hello. Hello."
+  },
+  {
+    "role": "assistant",
+    "content": "Hello! How can I help you today?"
+  },
+  {
+    "role": "user",
+    "content": "Can I teach you something?"
+  },
+  {
+    "role": "assistant",
+    "content": "Yes! What would you like to teach me? I'm ready to learn new skills or understand your preferences better."
+  },
+  {
+    "role": "user",
+    "content": "Turn on record.   Can you turn on record?"
+  },
+  {
+    "role": "assistant",
+    "content": "Looking at your screen, I don't have a direct tool to toggle the recording switch myself - that appears to be a system-level UI element. You'll need to click **\"TURN ON RECORD\"** in the bottom right corner of your interface.\n\nOnce you've turned it on, I'll be able to see what you're doing through `recall_recent_input` and learn from your actions!"
+  }
+]
