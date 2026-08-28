@@ -1,4 +1,9 @@
 {
-  "spotify": "spotify:",
-  "hwinfo": "C:\\Program Files (x86)\\MSI Afterburner\\Help\\Plugins\\Monitoring\\HwInfo"
+  "spotify": "C:\\Users\\worka\\AppData\\Roaming\\Spotify\\Spotify.exe",
+  "notepad": "notepad.exe",
+  "calc": "calc",
+  "code": "code",
+  "calculator": "calc.exe",
+  "hwinfo": "C:\\Program Files (x86)\\MSI Afterburner\\Help\\Plugins\\Monitoring\\HwInfo",
+  "firefox": "C:\\Program Files\\Mozilla Firefox\\firefox.exe"
 }

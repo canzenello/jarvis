@@ -4,7 +4,7 @@ import fetch from 'node-fetch';
 import axios from 'axios';
 import * as cheerio from 'cheerio';
 import * as path from 'path';
-import { exec, spawn, ChildProcess } from 'child_process';
+import { exec, execFile, spawn, ChildProcess } from 'child_process';
 import { promisify } from 'util';
 import * as fs from 'fs';
 import { ImapFlow } from 'imapflow';
@@ -13,6 +13,16 @@ import screenshot from 'screenshot-desktop';
 import { glob } from 'glob';
 
 const execPromise = promisify(exec);
+// exec() always goes through cmd.exe on Windows, which re-tokenizes the whole
+// command string — a single-quoted argument containing " - " (near-universal in
+// real window titles, e.g. "Page Title - Browser Name") gets its quoting broken
+// by the cmd.exe/powershell.exe -File argument-parsing boundary, silently
+// corrupting -WindowTitle into garbage and making inspect_ui_elements/
+// focus_window/click_element fail as if the window had no accessibility tree at
+// all. execFile passes an argv array straight through with no shell involved, so
+// there's nothing to re-tokenize. Use this for any PowerShell call carrying a
+// dynamic, human-authored string (window titles, etc.).
+const execFilePromise = promisify(execFile);
 const app = express();
 const PORT = 3000;
 const WORKSPACE_ROOT = path.resolve(__dirname, '..');
@@ -207,10 +217,32 @@ function loadConfig(): IConfig {
     return safeJsonParse(fs.readFileSync(configPath, 'utf-8'));
 }
 
-const APP_PATHS_FILE = path.join(__dirname, 'jarvis_app_paths.json');
-const UI_ELEMENTS_FILE = path.join(__dirname, 'jarvis_ui_elements.json');
+// BASE_DIR (not __dirname) — these must resolve the same whether running the
+// compiled dist/server.js (dist/ __dirname, the actual production path via the
+// Electron tray spawn) or server.ts directly via ts-node (cli/ __dirname).
+// Using raw __dirname here silently split each of these into two different files
+// depending on which way the app was launched — e.g. app-path fixes made to the
+// repo-root file were invisible to the actually-running dist build, and years of
+// learned click coordinates in jarvis_ui_elements.json ended up stuck in dist/
+// instead of the repo root.
+const APP_PATHS_FILE = path.join(BASE_DIR, 'jarvis_app_paths.json');
+const UI_ELEMENTS_FILE = path.join(BASE_DIR, 'jarvis_ui_elements.json');
 
-function loadUIElements(): Record<string, {x: number, y: number, app?: string | undefined}> {
+interface IKnownUIElement {
+    x: number;
+    y: number;
+    app?: string | undefined;
+    windowTitle?: string | undefined;
+    // The window's OWN top-left corner at the moment this position was learned —
+    // this is what lets a remembered click survive the window being moved (see
+    // adjustForWindowMovement): re-derive from how far the window itself has
+    // shifted, rather than trusting a screen coordinate that goes stale the
+    // instant someone drags the window.
+    windowX?: number | undefined;
+    windowY?: number | undefined;
+}
+
+function loadUIElements(): Record<string, IKnownUIElement> {
     if (fs.existsSync(UI_ELEMENTS_FILE)) {
         try { return JSON.parse(fs.readFileSync(UI_ELEMENTS_FILE, 'utf-8')); }
         catch (e) { return {}; }
@@ -218,10 +250,37 @@ function loadUIElements(): Record<string, {x: number, y: number, app?: string | 
     return {};
 }
 
-function saveUIElement(name: string, x: number, y: number, app?: string | undefined) {
+function saveUIElement(name: string, x: number, y: number, app?: string | undefined, windowTitle?: string | undefined, windowX?: number | undefined, windowY?: number | undefined) {
     const elements = loadUIElements();
-    elements[name.toLowerCase()] = { x, y, app };
+    elements[name.toLowerCase()] = { x, y, app, windowTitle, windowX, windowY };
     fs.writeFileSync(UI_ELEMENTS_FILE, JSON.stringify(elements, null, 2));
+}
+
+// A remembered element is anchored to where its window WAS when learned. If the
+// window has since moved (dragged elsewhere, snapped to a different half of the
+// screen), the element moved with it by the exact same amount — re-deriving from
+// the window's CURRENT position keeps the click correct with no fresh
+// accessibility-tree query needed, as long as the window's internal layout
+// itself hasn't also changed (e.g. resized narrow enough to reflow the toolbar).
+function adjustForWindowMovement(known: IKnownUIElement, windows: IOpenWindow[]): { x: number; y: number } {
+    if (known.windowX === undefined || known.windowY === undefined || !known.windowTitle) {
+        return { x: known.x, y: known.y };
+    }
+    const title = known.windowTitle.toLowerCase();
+    const current = windows.find(w => !w.minimized && w.x !== null &&
+        (w.title.toLowerCase().includes(title) || title.includes(w.title.toLowerCase())));
+    if (!current || current.x === null || current.y === null) {
+        return { x: known.x, y: known.y };
+    }
+    return { x: known.x + (current.x - known.windowX), y: known.y + (current.y - known.windowY) };
+}
+
+// Which open window (if any) a point falls inside — used to record windowX/windowY
+// automatically even when the caller didn't explicitly name a window, so future
+// clicks can still be adjusted if that window moves.
+function findWindowContainingPoint(x: number, y: number, windows: IOpenWindow[]): IOpenWindow | null {
+    return windows.find(w => !w.minimized && w.x !== null && w.y !== null && w.w !== null && w.h !== null
+        && x >= w.x! && x <= w.x! + w.w! && y >= w.y! && y <= w.y! + w.h!) || null;
 }
 
 interface IUIAutomationElement {
@@ -233,15 +292,104 @@ interface IUIAutomationElement {
     h: number;
 }
 
+interface IOpenWindow {
+    title: string;
+    process: string;
+    x: number | null;
+    y: number | null;
+    w: number | null;
+    h: number | null;
+    minimized: boolean;
+    foreground: boolean;
+}
+
+// Enumerates every visible top-level window (including the taskbar) with its real
+// screen position — this is what lets the model resolve "the left browser" or
+// "what do I have open" instead of only ever seeing the foreground window.
+// Restores (if minimized) and brings a specific window to the foreground — what
+// "open the Spotify window" should do when it's already running, and what any
+// "switch to X" request needs generally. See scripts/focus-window.ps1 for why this
+// needs the AttachThreadInput trick rather than a plain SetForegroundWindow call.
+async function focusWindow(windowTitle?: string, processName?: string): Promise<{ focused: boolean; title?: string }> {
+    const scriptPath = path.join(BASE_DIR, 'scripts', 'focus-window.ps1');
+    try {
+        const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath];
+        if (windowTitle) args.push('-WindowTitle', windowTitle);
+        if (processName) args.push('-ProcessName', processName);
+        const { stdout } = await execFilePromise('powershell', args, { windowsHide: true, timeout: 10000 });
+        const parsed = safeJsonParse(stdout.trim());
+        return parsed && typeof parsed === 'object' ? parsed : { focused: false };
+    } catch (e: any) {
+        console.error(chalk.red(`[Focus Window]: query failed: ${e.message}`));
+        return { focused: false };
+    }
+}
+
+// Translates a friendly combo like "ctrl+shift+tab" into WScript.Shell SendKeys
+// syntax ("^+{TAB}"). SendKeys has no way to express the Windows key, so Win+*
+// combos aren't supported here — use focus_window for switching apps instead of
+// trying to emulate Alt+Tab/Win+Tab, which SendKeys can't drive reliably anyway.
+const SENDKEYS_MODIFIERS: Record<string, string> = { ctrl: '^', control: '^', shift: '+', alt: '%' };
+const SENDKEYS_NAMED_KEYS: Record<string, string> = {
+    tab: '{TAB}', enter: '{ENTER}', escape: '{ESC}', esc: '{ESC}', backspace: '{BACKSPACE}',
+    delete: '{DELETE}', del: '{DELETE}', home: '{HOME}', end: '{END}', pageup: '{PGUP}', pagedown: '{PGDN}',
+    left: '{LEFT}', right: '{RIGHT}', up: '{UP}', down: '{DOWN}', space: ' ', insert: '{INSERT}',
+    f1: '{F1}', f2: '{F2}', f3: '{F3}', f4: '{F4}', f5: '{F5}', f6: '{F6}',
+    f7: '{F7}', f8: '{F8}', f9: '{F9}', f10: '{F10}', f11: '{F11}', f12: '{F12}'
+};
+function toSendKeysCombo(combo: string): string {
+    const parts = combo.toLowerCase().split('+').map(p => p.trim()).filter(Boolean);
+    if (parts.length === 0) return '';
+    const key = parts.pop()!;
+    if (key === 'win' || key === 'windows' || parts.includes('win') || parts.includes('windows')) return '';
+    const modifiers = parts.map(p => SENDKEYS_MODIFIERS[p] || '').join('');
+    const keyToken = SENDKEYS_NAMED_KEYS[key] || (key.length === 1 ? key : '');
+    return keyToken ? modifiers + keyToken : '';
+}
+
+const APP_PROCESS_NAMES: Record<string, string> = {
+    'calculator': 'CalculatorApp', 'notepad': 'notepad', 'chrome': 'chrome',
+    'firefox': 'firefox', 'edge': 'msedge', 'spotify': 'Spotify',
+    'discord': 'Discord', 'vscode': 'Code', 'code': 'Code', 'hwinfo': 'HWiNFO64'
+};
+
+async function getOpenWindows(): Promise<IOpenWindow[]> {
+    const scriptPath = path.join(BASE_DIR, 'scripts', 'list-windows.ps1');
+    try {
+        const { stdout } = await execPromise(
+            `powershell -NoProfile -ExecutionPolicy Bypass -File "${scriptPath}"`,
+            { windowsHide: true, timeout: 15000 }
+        );
+        const parsed = safeJsonParse(stdout.trim());
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (e: any) {
+        console.error(chalk.red(`[Window List]: query failed: ${e.message}`));
+        return [];
+    }
+}
+
 // Queries the real Windows accessibility tree instead of making the model guess
 // pixel coordinates from a screenshot. Chromium/CEF-based apps (Spotify, most
 // Electron apps) often expose a sparse or empty tree unless accessibility mode is
 // on — that's a genuine platform limitation, not a bug, so an empty result here
 // means "fall back to teaching the position via the screenshot," not "retry harder."
+// SetProcessDPIAware MUST run before touching Cursor.Position (or GetWindowRect,
+// see list-windows.ps1) in a plain 'powershell.exe' invocation — without it, the
+// process is DPI-unaware and Windows silently virtualizes every coordinate it
+// reads or sets down to a "logical" desktop size, while UI Automation (see
+// get-ui-elements.ps1) and real screenshots always report true physical pixels.
+// On this machine's 125%-scaled display that mismatch meant every click landed
+// exactly 1.25x away from where UI Automation said the target was — confirmed by
+// clicking a coordinate straight from get-ui-elements.ps1 and watching it miss,
+// then clicking (coordinate / 1.25) and watching it land perfectly on a Firefox
+// bookmark. This one-liner is the fix, not anything about window/element
+// resolution (which was already correct).
+const DPI_AWARE_PS_PREFIX = `Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();' -Name JarvisDpi -Namespace Win32Dpi; [Win32Dpi.JarvisDpi]::SetProcessDPIAware() | Out-Null; `;
+
 async function getCursorPosition(): Promise<{ x: number; y: number }> {
     try {
         const { stdout } = await execPromise(
-            `powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $p = [System.Windows.Forms.Cursor]::Position; Write-Output \\"$($p.X),$($p.Y)\\""`,
+            `powershell -NoProfile -Command "${DPI_AWARE_PS_PREFIX}Add-Type -AssemblyName System.Windows.Forms; $p = [System.Windows.Forms.Cursor]::Position; Write-Output \\"$($p.X),$($p.Y)\\""`,
             { windowsHide: true }
         );
         const [x, y] = stdout.trim().split(',').map(Number);
@@ -251,14 +399,194 @@ async function getCursorPosition(): Promise<{ x: number; y: number }> {
     }
 }
 
-async function getUIElementTree(processName?: string): Promise<IUIAutomationElement[]> {
+// Shared by ui_click and click_element so there's exactly one place that actually
+// moves the mouse and clicks.
+async function performMouseClick(x: number, y: number): Promise<void> {
+    const clickScript = `[Win32.Win32MouseEvent]::mouse_event(0x0002, 0, 0, 0, 0); [Win32.Win32MouseEvent]::mouse_event(0x0004, 0, 0, 0, 0);`;
+    await execPromise(`powershell -Command "${DPI_AWARE_PS_PREFIX}[Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${x}, ${y}); Add-Type -MemberDefinition '[DllImport(\\"user32.dll\\")] public static extern void mouse_event(int dwFlags, int dx, int dy, int cButtons, int dwExtraInfo);' -Name \\"Win32MouseEvent\\" -Namespace \\"Win32\\" -PassThru; ${clickScript}"`);
+}
+
+// Ranks how well a live UI element's name matches a plain-language description
+// ("the search bar" → an element named "Search" or "Address and search bar").
+// A flat "does one contain the other" score used to pick winners here — every
+// browser's own address/omnibox is literally named "Address and search bar" (or
+// similar), so "search bar" is ALWAYS a substring hit against it, tying with (or
+// beating, since it's near the top of the tree and traversed first) the actual
+// on-page search box every single time. That's exactly why "click the google
+// search bar" kept landing on the address bar instead of Google's own input.
+// Fix: score by what FRACTION of each string's words actually matched, weighted
+// toward the element's own name — "Search" (100% of its words matched) beats
+// "Address and search bar" (50% of its words are unrelated browser chrome) even
+// though the second one also technically contains the phrase.
+function scoreElementNameMatch(elementName: string, description: string): number {
+    const name = elementName.toLowerCase().trim();
+    const desc = description.toLowerCase().trim();
+    if (!name || !desc) return 0;
+    if (name === desc) return 1000;
+
+    const nameWords = name.split(/\s+/).filter(w => w.length > 1);
+    const descWords = desc.split(/\s+/).filter(w => w.length > 1);
+    if (nameWords.length === 0 || descWords.length === 0) return 0;
+
+    let overlap = 0;
+    for (const w of descWords) {
+        if (nameWords.some((nw) => nw === w || nw.includes(w) || w.includes(nw))) overlap++;
+    }
+    if (overlap === 0) return 0;
+
+    const nameCoverage = overlap / nameWords.length; // how much of the NAME is relevant, not filler
+    const descCoverage = overlap / descWords.length; // how much of what the user said was matched
+    let score = nameCoverage * 70 + descCoverage * 30;
+    if (name.includes(desc) || desc.includes(name)) score += 10; // small nudge for a contiguous phrase hit
+    return score;
+}
+
+// Resolves a spoken/typed window hint — an app name, a title substring, or a
+// screen-position word like "left"/"right" — against the real, currently open
+// windows. This is exactly the multi-step reasoning (list_windows, compare x
+// positions, pick a title) that a weak local model kept re-deriving from scratch
+// and looping on; doing it once in code is both faster and actually reliable.
+function resolveWindowHint(hint: string, windows: IOpenWindow[]): IOpenWindow | null {
+    const usable = windows.filter(w => !w.minimized && w.x !== null);
+    if (usable.length === 0) return null;
+    const needle = hint.toLowerCase().trim();
+
+    if (needle === 'left') return [...usable].sort((a, b) => (a.x ?? 0) - (b.x ?? 0))[0];
+    if (needle === 'right') return [...usable].sort((a, b) => (a.x ?? 0) - (b.x ?? 0))[usable.length - 1];
+
+    const byTitle = usable.find(w => w.title.toLowerCase().includes(needle));
+    if (byTitle) return byTitle;
+    const byProcess = usable.find(w => w.process.toLowerCase().includes(needle) || needle.includes(w.process.toLowerCase()));
+    if (byProcess) return byProcess;
+
+    return null;
+}
+
+// Deliberately stricter than ui_click's own lookup, and kept separate rather than
+// shared so click_element can't change ui_click's already-working behavior.
+// click_element's descriptions are generic by nature ("search bar", "close
+// button") and get used across many different apps, so ui_click's loose
+// substring matching ("search bar" matching a saved "spotify search bar") caused
+// real cross-app corruption — every generic "click the search bar" reused
+// Spotify's coordinate no matter what window was actually meant. EXACT key match
+// only, and if that memory was scoped to a window, only trust it for a call that
+// resolves to that same window — no window info at all is NOT treated as a free pass.
+function findKnownElement(elementKey: string, windowTitle?: string): IKnownUIElement | null {
+    const known = loadUIElements()[elementKey];
+    if (!known) return null;
+    if (known.windowTitle) {
+        if (!windowTitle) return null;
+        const w1 = known.windowTitle.toLowerCase();
+        const w2 = windowTitle.toLowerCase();
+        if (!w1.includes(w2) && !w2.includes(w1)) return null;
+    }
+    return known;
+}
+
+// The one-shot version of "list_windows, guess which one, inspect_ui_elements,
+// find the element, ui_click it" — a 4-6 tool-call chain a weak local model kept
+// re-deriving from scratch and looping on (see CLAUDE session notes: it would
+// call list_windows repeatedly even after already resolving the window, and
+// never actually reach a click). Doing the window/element resolution here in
+// code means one tool call either clicks something or gives a clear reason why
+// not, instead of an open-ended multi-step investigation.
+async function executeClickElement(args: any, userInput: string): Promise<string> {
+    const description = String(args?.description || args?.name || '').trim();
+    if (!description) return "No description given — say what to click, e.g. 'the search bar'.";
+    const elementKey = description.toLowerCase();
+    let windowHint = typeof args?.window === 'string' ? args.window.trim() : '';
+
+    // The model doesn't reliably split an app name mentioned in prose (e.g. "click
+    // the Google bookmark IN FIREFOX", "switch to firefox, then click...") out into
+    // the separate 'window' argument — observed clicking inside VS Code instead of
+    // Firefox because 'window' came through empty despite the user naming Firefox
+    // right in the sentence. Recover it from the raw text as a fallback so this
+    // doesn't depend on the model formatting the call perfectly.
+    if (!windowHint) {
+        const lowerInput = userInput.toLowerCase();
+        const mentionedApp = Object.keys(APP_PROCESS_NAMES).find((name) => new RegExp(`\\b${name}\\b`).test(lowerInput));
+        if (mentionedApp) windowHint = mentionedApp;
+    }
+
+    // Fetched unconditionally (not just when windowHint is given) — needed both to
+    // resolve a hint AND to re-anchor a remembered position if its window moved.
+    const windows = await getOpenWindows();
+
+    let resolvedWindow: IOpenWindow | null = null;
+    if (windowHint) {
+        resolvedWindow = resolveWindowHint(windowHint, windows);
+        if (!resolvedWindow) {
+            const listing = windows.filter(w => !w.minimized).map(w => `- "${w.title}" [${w.process}]`).join('\n');
+            return `Couldn't find a window matching "${windowHint}", Sir. Open windows:\n${listing || '(none)'}`;
+        }
+    }
+    const windowTitle = resolvedWindow?.title;
+    const isCorrecting = isDissatisfactionQuery(userInput);
+
+    if (!isCorrecting) {
+        const known = findKnownElement(elementKey, windowTitle);
+        if (known) {
+            const { x, y } = adjustForWindowMovement(known, windows);
+            // performMouseClick is a raw hardware click at a screen coordinate — it
+            // has no idea which window "owns" that pixel, so whatever's actually
+            // topmost there receives the click. Two windows overlapping the same
+            // screen region (observed: Firefox and VS Code both near-fullscreen)
+            // means a perfectly correct coordinate for Firefox still lands on VS
+            // Code if VS Code happens to be in front. Bring the target window
+            // forward first so the coordinate is guaranteed to hit the right app.
+            const focusTitle = windowTitle || known.windowTitle;
+            if (focusTitle) await focusWindow(focusTitle);
+            await performMouseClick(x, y);
+            lastUIClickAttempt = { name: elementKey, x, y, timestamp: Date.now() };
+            const movedNote = (x !== known.x || y !== known.y) ? ' — re-anchored, its window moved since I last clicked it' : '';
+            return `Clicked "${description}" at (${x}, ${y}), Sir — remembered position${windowTitle ? ` in "${windowTitle}"` : ''}${movedNote}.`;
+        }
+    }
+
+    let elements = await getUIElementTree(resolvedWindow?.process, windowTitle);
+    if (elements.length === 0) {
+        // Some apps (Firefox especially) lazily activate their accessibility
+        // engine and return nothing on a cold first query — one retry covers it.
+        await new Promise((r) => setTimeout(r, 400));
+        elements = await getUIElementTree(resolvedWindow?.process, windowTitle);
+    }
+    if (elements.length === 0) {
+        return `No accessible elements found${windowTitle ? ` in "${windowTitle}"` : ''} even after retrying, Sir — this app may not expose an accessibility tree. Call capture_screen and estimate coordinates instead, or ask the user to teach the position.`;
+    }
+
+    let best: IUIAutomationElement | null = null;
+    let bestScore = 0;
+    for (const el of elements) {
+        const score = scoreElementNameMatch(el.name, description);
+        if (score > bestScore) { bestScore = score; best = el; }
+    }
+
+    if (!best) {
+        const listing = elements.slice(0, 40).map((el) => `- "${el.name}" [${el.type}]`).join('\n');
+        return `Couldn't find anything matching "${description}"${windowTitle ? ` in "${windowTitle}"` : ''}, Sir. Available elements:\n${listing}`;
+    }
+
+    // Anchor to whichever window this element actually lives in — resolvedWindow
+    // if the caller named one, otherwise whichever open window's bounds contain
+    // the click point — so a future click still lands correctly even if nobody
+    // ever tells click_element which window it's in.
+    const anchorWindow = resolvedWindow || findWindowContainingPoint(best.x, best.y, windows);
+    // Same reasoning as the remembered-position path above: raise the target window
+    // before clicking so an overlapping window on top doesn't steal the click.
+    if (anchorWindow?.title) await focusWindow(anchorWindow.title);
+    await performMouseClick(best.x, best.y);
+    saveUIElement(elementKey, best.x, best.y, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined);
+    lastUIClickAttempt = { name: elementKey, x: best.x, y: best.y, timestamp: Date.now() };
+    return `Clicked "${best.name}" at (${best.x}, ${best.y})${windowTitle ? ` in "${windowTitle}"` : ''}, Sir — matched "${description}".`;
+}
+
+async function getUIElementTree(processName?: string, windowTitle?: string): Promise<IUIAutomationElement[]> {
     const scriptPath = path.join(BASE_DIR, 'scripts', 'get-ui-elements.ps1');
     try {
-        const args = processName ? `-ProcessName '${processName.replace(/'/g, "''")}'` : '';
-        const { stdout } = await execPromise(
-            `powershell -NoProfile -ExecutionPolicy Bypass -File "${scriptPath}" ${args}`,
-            { windowsHide: true, timeout: 15000 }
-        );
+        const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath];
+        if (processName) args.push('-ProcessName', processName);
+        if (windowTitle) args.push('-WindowTitle', windowTitle);
+        const { stdout } = await execFilePromise('powershell', args, { windowsHide: true, timeout: 15000, maxBuffer: 10 * 1024 * 1024 });
         const parsed = safeJsonParse(stdout.trim());
         return Array.isArray(parsed) ? parsed : [];
     } catch (e: any) {
@@ -571,12 +899,35 @@ function getToolDefinitions() {
         {
             type: "function",
             function: {
-                name: "inspect_ui_elements",
-                description: "Get the EXACT positions and names of clickable elements in the current foreground window (or a named app) via Windows accessibility APIs — this is real coordinate data, not a guess. Call this BEFORE ui_click whenever the target element has no remembered position yet, instead of estimating pixels from a screenshot. Returns an empty list for apps with limited accessibility support (e.g. Spotify/Electron apps sometimes) — if empty, fall back to asking the user to teach the position by clicking on a screenshot.",
+                name: "click_element",
+                description: "Find and click something by plain description in ONE call — e.g. 'the search bar', 'the Google bookmark', 'the close button'. This handles picking the right window (including 'left'/'right' by screen position, or an app name) AND finding the matching element internally, remembers the position for next time, and retries automatically if an app's accessibility info isn't ready yet. USE THIS FIRST for any 'click X' request instead of manually chaining list_windows + inspect_ui_elements + ui_click — that manual chain is slow and easy to loop on. Only fall back to inspect_ui_elements/ui_click yourself if this reports it couldn't find a match.",
                 parameters: {
                     type: "object",
                     properties: {
-                        app: { type: "string", description: "Process name of the app to inspect, e.g. 'Spotify', 'chrome', 'notepad'. Omit to inspect whatever window currently has focus." }
+                        description: { type: "string", description: "Plain description of what to click, e.g. 'search bar', 'Google bookmark', 'close button'" },
+                        window: { type: "string", description: "Optional: which window — an app/process name (e.g. 'firefox', 'chrome'), a window title substring, or a position word ('left', 'right') when the user described it that way (e.g. 'the left browser'). Omit to use whatever window is currently in focus." }
+                    },
+                    required: ["description"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "list_windows",
+                description: "See EVERY visible top-level window on the desktop right now — normal app windows, the Windows taskbar, minimized apps — each with its title, owning process, and exact screen position/size. Use this whenever the user refers to a window by position or description instead of naming the app directly (e.g. 'the left browser', 'the other Chrome window', 'my file explorer'), asks what they have open, or wants to interact with the taskbar/start menu/system tray. Once you've identified the right window from this list, pass its exact title as 'windowTitle' to inspect_ui_elements."
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "inspect_ui_elements",
+                description: "Get the EXACT positions and names of clickable elements in a specific window via Windows accessibility APIs — this is real coordinate data, not a guess. Call this BEFORE ui_click whenever the target element has no remembered position yet, instead of estimating pixels from a screenshot. Returns an empty list for apps with limited accessibility support (e.g. Spotify/Electron apps sometimes) — if empty, fall back to asking the user to teach the position by clicking on a screenshot.",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        app: { type: "string", description: "Process name of the app to inspect, e.g. 'Spotify', 'chrome', 'notepad'. Ignored if windowTitle is also given. Omit both to inspect whatever window currently has focus." },
+                        windowTitle: { type: "string", description: "Exact or partial window title to target — REQUIRED when there's more than one window that could match (e.g. two browser windows), or to target something with no useful process name like 'Taskbar' (get this list from list_windows first). Takes priority over 'app'." }
                     }
                 }
             }
@@ -585,13 +936,14 @@ function getToolDefinitions() {
             type: "function",
             function: {
                 name: "ui_click",
-                description: "Click at specific screen coordinates (X, Y) that you locate by looking at the attached screenshot. Always also pass 'name' — a short label for the element (e.g. 'spotify search bar', 'liked songs sidebar item'). If that name was clicked before, its remembered position is used automatically (more reliable than re-guessing from pixels); otherwise your x/y guess is saved under that name for next time.",
+                description: "Click at specific screen coordinates (X, Y) that you locate by looking at the attached screenshot or from inspect_ui_elements. Always also pass 'name' — a short label for the element (e.g. 'spotify search bar', 'liked songs sidebar item'). If that name was clicked before IN THE SAME WINDOW, its remembered position is used automatically (more reliable than re-guessing from pixels); otherwise your x/y guess is saved under that name for next time.",
                 parameters: {
                     type: "object",
                     properties: {
                         x: { type: "number", description: "X pixel coordinate from the screenshot (used if this named element hasn't been learned yet)" },
                         y: { type: "number", description: "Y pixel coordinate from the screenshot (used if this named element hasn't been learned yet)" },
-                        name: { type: "string", description: "Short stable label for this UI element so its position is remembered and reused, e.g. 'spotify search bar'" }
+                        name: { type: "string", description: "Short stable label for this UI element so its position is remembered and reused, e.g. 'spotify search bar'" },
+                        windowTitle: { type: "string", description: "The exact window title this element belongs to (from list_windows/inspect_ui_elements) — pass this whenever more than one window of the same app could exist, so a remembered position from a DIFFERENT window of the same app is never reused by mistake." }
                     },
                     required: ["x", "y"]
                 }
@@ -816,6 +1168,34 @@ function getToolDefinitions() {
                     required: ["target"]
                 }
             }
+        },
+        {
+            type: "function",
+            function: {
+                name: "focus_window",
+                description: "Bring an already-open window to the front, restoring it first if it's minimized. Use this for 'open/switch to/bring back the X window' whenever list_windows or manage_applications shows that app is already running (even minimized) — do NOT use manage_applications to relaunch something that's already open, that starts a pointless second instance instead of just restoring the existing one. Also use this before send_hotkey, since hotkeys go to whatever window currently has focus.",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        windowTitle: { type: "string", description: "Exact or partial window title, from list_windows (e.g. 'Spotify Premium', 'the left browser's title'). Preferred over 'app' when you already have the title." },
+                        app: { type: "string", description: "Process/app name if you don't have the exact window title (e.g. 'spotify', 'chrome', 'discord')." }
+                    }
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "send_hotkey",
+                description: "Send a keyboard shortcut to whichever window currently has focus — e.g. 'ctrl+tab' / 'ctrl+shift+tab' to switch browser tabs, 'ctrl+w' to close a tab, 'ctrl+t' for a new tab, 'alt+tab' to switch windows, 'escape'. ALWAYS call focus_window first to make sure the RIGHT window is focused (e.g. 'the left browser') before sending — this sends to whatever already has focus, not to a window you merely mention.",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        keys: { type: "string", description: "Key combo as modifier+modifier+key, e.g. 'ctrl+tab', 'ctrl+shift+tab', 'alt+tab', 'ctrl+w', 'ctrl+t', 'escape', 'f5'" }
+                    },
+                    required: ["keys"]
+                }
+            }
         }
     ];
 }
@@ -863,12 +1243,32 @@ async function executeManageApplications(args: any): Promise<string> {
     }
 
     if (action === 'launch') {
-        const appMappings: any = { 
-            'calculator': 'calc.exe', 'notepad': 'notepad.exe', 'chrome': 'chrome.exe', 
-            'firefox': 'firefox.exe', 'edge': 'msedge.exe', 'spotify': 'spotify.exe', 
+        const appMappings: any = {
+            'calculator': 'calc.exe', 'notepad': 'notepad.exe', 'chrome': 'chrome.exe',
+            'firefox': 'firefox.exe', 'edge': 'msedge.exe', 'spotify': 'spotify.exe',
             'discord': 'discord.exe', 'vscode': 'code.exe', 'hwinfo': 'HWiNFO64.exe'
         };
         const executable = appMappings[appKey] || app;
+
+        // If it's already running (even minimized), restore/focus it instead of
+        // spawning a pointless second instance — this is exactly what "open the
+        // Spotify window" needs when Spotify is already open but minimized, and
+        // what previously fell through to a launch attempt that could fail and
+        // trigger Discovery Mode for an app that was never actually missing.
+        if (!url) {
+            const expectedProcess = APP_PROCESS_NAMES[appKey];
+            if (expectedProcess) {
+                const windows = await getOpenWindows();
+                const alreadyOpen = windows.find(w => w.process.toLowerCase() === expectedProcess.toLowerCase());
+                if (alreadyOpen) {
+                    const focusResult = await focusWindow(alreadyOpen.title);
+                    if (focusResult.focused) {
+                        return `${app} was already running${alreadyOpen.minimized ? ' (minimized)' : ''} — brought it to the front, Sir.`;
+                    }
+                }
+            }
+        }
+
         try {
             if (url) {
                 const targetUrl = url.startsWith('http') ? url : 'https://' + url;
@@ -3365,12 +3765,17 @@ function buildSystemPromptWithMemory(config: IConfig, currentInput?: string): st
 - When the user says "open 3", "open first url link", "open result 2", call 'open_url' with that search result URL.
 - When the user explicitly asks to read or look at their screen AND no visual image is currently attached to your message, call 'capture_screen'.
 - When the user asks to fetch a specific web URL (http://...), call 'read_web_page'.
-- 🖱️ CLICK-TYPE-DECIDE WORKFLOW: When the user asks you to click something on screen and then act on the outcome (e.g. "click the search bar and type lofi, then play something"), do this as a CHAIN across your own tool calls, not just one step:
-  0. If this element has no remembered position yet (not in KNOWN UI ELEMENTS below), call 'inspect_ui_elements' FIRST to get its exact real coordinates — only estimate pixels from the screenshot yourself if that returns nothing.
-  1. Call 'ui_click' on the element (pass 'name' with a short label for it, e.g. 'spotify search bar', so its position is remembered and reused reliably next time).
-  2. Call 'ui_type' with the text to enter.
-  3. Call 'capture_screen' to see the actual result of what you just typed (search results, a new page, etc.) — do NOT assume it worked.
-  4. Based on what you now see, decide and execute the next action yourself (e.g. spotify_play, another ui_click) — don't just describe what you'd do, do it.
+- 🖱️ CLICKING SOMETHING: For ANY "click X" request, call 'click_element' with a plain description (e.g. description="search bar", window="left" for "click the search bar on the left browser"). It resolves the window and finds the element internally in ONE call — do NOT manually chain list_windows + inspect_ui_elements + ui_click yourself for this; that manual chain is exactly what used to loop forever re-calling list_windows without ever clicking anything. Only drop to 'inspect_ui_elements'/'ui_click' by hand if click_element's result explicitly says it found no match and to fall back — in that case it already retried once and checked for a cold accessibility tree, so at that point call 'capture_screen' and estimate pixel coordinates, or ask the user, rather than repeating list_windows/inspect_ui_elements again.
+- 🖥️ FULL DESKTOP AWARENESS (for non-click requests): Call 'list_windows' when the user asks what they have open, or mentions the taskbar/start menu/system tray — it includes the taskbar itself (title "Taskbar") as a real inspectable window, plus minimized apps (marked minimized:true, with no usable coordinates until restored). You do NOT need it before click_element — that tool already resolves "the left browser" style hints itself.
+- 🔀 SWITCHING/RESTORING WINDOWS & TABS:
+  * "Open/switch to/bring back the X window" when it's already open (even minimized) → call 'focus_window' with its app name or title, NOT manage_applications — manage_applications relaunching something already running either does nothing useful or starts a pointless second copy.
+  * "Switch tabs [on X]", "next/previous tab", "close this tab", "new tab" → FIRST call 'focus_window' if the user identified a specific window (e.g. "the left browser"), THEN call 'send_hotkey' (e.g. 'ctrl+tab', 'ctrl+shift+tab', 'ctrl+w', 'ctrl+t') — send_hotkey always goes to whatever currently has focus, so skipping the focus_window step sends it to the wrong window.
+  * "Switch applications"/Alt+Tab-style requests → prefer 'focus_window' with the target's title/app name directly; it's a real OS-level focus change, more reliable than trying to simulate the Alt+Tab switcher UI.
+- 🖱️ CLICK-TYPE-DECIDE WORKFLOW: When the user asks you to click something and then act on the outcome (e.g. "click the search bar and type lofi, then play something"), do this as a CHAIN across your own tool calls, not just one step:
+  1. 'click_element' on the target (pass 'window' if the user identified one by position/app).
+  2. 'ui_type' with the text to enter.
+  3. 'capture_screen' to see the actual result of what you just typed (search results, a new page, etc.) — do NOT assume it worked.
+  4. Based on what you now see, decide and execute the next action yourself (e.g. spotify_play, another click_element) — don't just describe what you'd do, do it.
   Only stop the chain and ask the user when the screen genuinely doesn't show what you expected.
 - Return only the user-facing answer after tools finish. Do not output raw thinking tags to the user.`;
 
@@ -3386,7 +3791,52 @@ function buildSystemPromptWithMemory(config: IConfig, currentInput?: string): st
         base += `\n\n### 🎯 KNOWN UI ELEMENTS (call ui_click with this EXACT name to use the precise taught position instead of guessing pixels):\n${elementList}`;
     }
 
+    // Covers the turn-by-turn version of the click-type-decide workflow: "click the
+    // google bookmark" (one turn) ... "click the search bar" (next turn) ... "cats"
+    // (a bare follow-up with no command verb at all) — that last one has nothing
+    // else to go on, so without this hint the model just chats back instead of typing.
+    if (lastUIClickAttempt && (Date.now() - lastUIClickAttempt.timestamp < 2 * 60 * 1000)) {
+        base += `\n\n### ⌨️ LAST CLICKED ELEMENT: "${lastUIClickAttempt.name}" at (${lastUIClickAttempt.x}, ${lastUIClickAttempt.y})\nIf the user's NEXT message is plain text with no separate command verb (e.g. just "cats", "lofi", "wikipedia.com" — not "open X", "play X", or a question), assume it's what they want typed into this element: call 'ui_type' with that exact text, then 'capture_screen' to confirm what happened. If their message clearly asks for something else instead, ignore this and handle that normally.`;
+    }
+
     return base;
+}
+
+// This model (prism-ml/bonsai-27b) can spiral into extremely long internal
+// reasoning_content without ever converging on an answer or a tool call —
+// observed burning the entire token budget (finish_reason:"length", empty
+// content, empty tool_calls) and taking up to a full minute per turn, then
+// either showing nothing or, via the reasoning-fallback text extraction
+// elsewhere, surfacing a raw mid-sentence fragment of that scratch reasoning as
+// if it were the real reply. Detect that specific failure and do one fast retry:
+// no tools (removes the thing it was agonizing over), a tiny budget (can't
+// ramble far), and a blunt instruction to just answer.
+function isRunawayReasoning(finishReason: any, message: any): boolean {
+    const hasToolCalls = Array.isArray(message?.tool_calls) && message.tool_calls.length > 0;
+    const hasContent = typeof message?.content === 'string' && message.content.trim().length > 0;
+    return finishReason === 'length' && !hasToolCalls && !hasContent;
+}
+
+async function retryForDirectAnswer(config: IConfig, historyMessages: any[]): Promise<string> {
+    try {
+        const response = await fetch(config.llm_endpoint, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                model: config.model,
+                max_tokens: 400,
+                messages: [
+                    { role: 'system', content: 'Answer the user directly in ONE short plain sentence. Do not use tools. Do not reason step by step — just answer.' },
+                    ...historyMessages
+                ]
+            })
+        });
+        const rawText = await response.text();
+        const data: any = safeJsonParse(rawText);
+        const content = data?.choices?.[0]?.message?.content;
+        return typeof content === 'string' ? content.trim() : '';
+    } catch (e) {
+        return '';
+    }
 }
 
 async function handleToolCalls(message: any, userInput: string, config: IConfig, depth = 0): Promise<{text: string, screenshotUrl?: string | undefined, screenshotPath?: string | undefined, weatherCard?: IWeatherCard | undefined}> {
@@ -3474,17 +3924,31 @@ async function handleToolCalls(message: any, userInput: string, config: IConfig,
         result = isInputRecordingActive()
             ? summarizeRecentInput()
             : 'Input recording is currently OFF (the user hasn\'t enabled the RECORD toggle in the UI), so I have no observed clicks/keystrokes to report.';
+    } else if (tool.name === 'list_windows') {
+        const windows = await getOpenWindows();
+        if (windows.length === 0) {
+            result = `Couldn't enumerate open windows.`;
+        } else {
+            const listing = windows.map(w => {
+                const pos = w.minimized ? 'minimized' : `at (${w.x}, ${w.y}), size ${w.w}x${w.h}`;
+                return `- "${w.title}" [${w.process}]${w.foreground ? ' (foreground)' : ''} — ${pos}`;
+            }).join('\n');
+            result = `Found ${windows.length} open windows:\n${listing}`;
+        }
     } else if (tool.name === 'inspect_ui_elements') {
         const mousePos = await getCursorPosition();
-        const uiElements = await getUIElementTree(typeof toolArgs.app === 'string' ? toolArgs.app : undefined);
+        const windowTitleArg = typeof toolArgs.windowTitle === 'string' ? toolArgs.windowTitle.trim() : '';
+        const uiElements = await getUIElementTree(typeof toolArgs.app === 'string' ? toolArgs.app : undefined, windowTitleArg || undefined);
+        const scopeLabel = windowTitleArg ? ` in window matching "${windowTitleArg}"` : '';
         if (uiElements.length === 0) {
-            result = `No accessible UI elements found (this app may not expose an accessibility tree — common for Spotify/Electron apps). Cursor is currently at (${mousePos.x}, ${mousePos.y}). Fall back to estimating from the screenshot, or ask the user to teach the position.`;
+            result = `No accessible UI elements found${scopeLabel} (this app may not expose an accessibility tree — common for Spotify/Electron apps — or no window matched that title). Cursor is currently at (${mousePos.x}, ${mousePos.y}). Fall back to estimating from the screenshot, or ask the user to teach the position.`;
         } else {
             const listing = uiElements.map(el => `- "${el.name}" [${el.type}] at (${el.x}, ${el.y}), size ${el.w}x${el.h}`).join('\n');
-            result = `Found ${uiElements.length} UI elements. Cursor is currently at (${mousePos.x}, ${mousePos.y}).\n${listing}`;
+            result = `Found ${uiElements.length} UI elements${scopeLabel}. Cursor is currently at (${mousePos.x}, ${mousePos.y}).\n${listing}`;
         }
     } else if (tool.name === 'ui_click') {
         const elementName = typeof toolArgs.name === 'string' ? toolArgs.name.trim().toLowerCase() : '';
+        const windowTitleArg = typeof toolArgs.windowTitle === 'string' ? toolArgs.windowTitle.trim() : '';
         const elements = elementName ? loadUIElements() : {};
         // Exact match first, then a loose substring match — the model won't always
         // phrase a name identically to how it (or the user) named it last time
@@ -3494,6 +3958,19 @@ async function handleToolCalls(message: any, userInput: string, config: IConfig,
             const matchKey = Object.keys(elements).find(k => k.includes(elementName) || elementName.includes(k));
             if (matchKey) known = elements[matchKey];
         }
+
+        // A position remembered from a DIFFERENT window of the same app (e.g. two
+        // browser windows side by side) is worse than no memory at all — that's
+        // exactly what made "click the Google bookmark on the left browser" keep
+        // reusing a stale coordinate from the wrong window every time. Only trust
+        // the memory when this call didn't name a window, or the saved entry never
+        // had one either — so older single-window workflows (Spotify, etc.) are
+        // completely unaffected.
+        const isWindowMismatch = Boolean(known?.windowTitle) && Boolean(windowTitleArg)
+            && !known!.windowTitle!.toLowerCase().includes(windowTitleArg.toLowerCase())
+            && !windowTitleArg.toLowerCase().includes(known!.windowTitle!.toLowerCase());
+        const staleWindowTitle = isWindowMismatch ? known!.windowTitle : undefined;
+        if (isWindowMismatch) known = undefined;
 
         // A remembered position beats a fresh pixel guess — that's the whole point of
         // naming elements — EXCEPT when the user is actively telling us that exact
@@ -3506,25 +3983,53 @@ async function handleToolCalls(message: any, userInput: string, config: IConfig,
             && isDissatisfactionQuery(userInput);
 
         const useKnown = known && !isCorrectingThisElement;
-        const clickX = useKnown ? known!.x : toolArgs.x;
-        const clickY = useKnown ? known!.y : toolArgs.y;
+        // Re-anchor to the window's CURRENT position if it's moved since this was
+        // learned — otherwise a remembered click goes stale the instant someone
+        // drags the window (see adjustForWindowMovement).
+        const windows = await getOpenWindows();
+        const adjusted = useKnown ? adjustForWindowMovement(known!, windows) : null;
+        const clickX = adjusted ? adjusted.x : toolArgs.x;
+        const clickY = adjusted ? adjusted.y : toolArgs.y;
+        const wasReanchored = Boolean(adjusted && (adjusted.x !== known!.x || adjusted.y !== known!.y));
         if (elementName && !useKnown && typeof toolArgs.x === 'number' && typeof toolArgs.y === 'number') {
-            saveUIElement(elementName, toolArgs.x, toolArgs.y);
+            const anchorWindow = windowTitleArg
+                ? windows.find(w => !w.minimized && (w.title.toLowerCase().includes(windowTitleArg.toLowerCase()) || windowTitleArg.toLowerCase().includes(w.title.toLowerCase())))
+                : findWindowContainingPoint(toolArgs.x, toolArgs.y, windows);
+            saveUIElement(elementName, toolArgs.x, toolArgs.y, undefined, anchorWindow?.title ?? (windowTitleArg || undefined), anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined);
             if (isCorrectingThisElement) {
                 console.log(chalk.yellow(`[UI Click]: Overwriting stale remembered position for "${elementName}" (was ${known!.x},${known!.y}) with correction (${toolArgs.x},${toolArgs.y})`));
+            } else if (isWindowMismatch) {
+                console.log(chalk.yellow(`[UI Click]: Remembered position for "${elementName}" belonged to a different window ("${staleWindowTitle}") — learning a fresh one for "${windowTitleArg}".`));
             }
         }
         if (elementName) {
             lastUIClickAttempt = { name: elementName, x: clickX, y: clickY, timestamp: Date.now() };
         }
 
-        const clickScript = `[Win32.Win32MouseEvent]::mouse_event(0x0002, 0, 0, 0, 0); [Win32.Win32MouseEvent]::mouse_event(0x0004, 0, 0, 0, 0);`;
-        await execPromise(`powershell -Command "[Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${clickX}, ${clickY}); Add-Type -MemberDefinition '[DllImport(\\"user32.dll\\")] public static extern void mouse_event(int dwFlags, int dx, int dy, int cButtons, int dwExtraInfo);' -Name \\"Win32MouseEvent\\" -Namespace \\"Win32\\" -PassThru; ${clickScript}"`);
-        const positionLabel = isCorrectingThisElement ? 'corrected position, overwriting the old one' : (useKnown ? 'remembered position' : 'newly learned');
+        await performMouseClick(clickX, clickY);
+        const positionLabel = isCorrectingThisElement ? 'corrected position, overwriting the old one' : (useKnown ? (wasReanchored ? 're-anchored position, its window moved' : 'remembered position') : 'newly learned');
         result = `Clicked at ${clickX}, ${clickY}${elementName ? ` (${elementName}, ${positionLabel})` : ''}`;
+    } else if (tool.name === 'click_element') {
+        result = await executeClickElement(toolArgs, userInput);
     } else if (tool.name === 'ui_type') {
         await execPromise(`powershell -Command "$obj = New-Object -ComObject WScript.Shell; $obj.SendKeys('${toolArgs.text.replace(/'/g, "''")}{ENTER}')"`);
         result = `Typed: ${toolArgs.text}`;
+    } else if (tool.name === 'focus_window') {
+        const windowTitleArg = typeof toolArgs.windowTitle === 'string' ? toolArgs.windowTitle.trim() : '';
+        const appArg = typeof toolArgs.app === 'string' ? toolArgs.app.trim().toLowerCase() : '';
+        const processArg = APP_PROCESS_NAMES[appArg] || appArg;
+        const focusResult = await focusWindow(windowTitleArg || undefined, processArg || undefined);
+        result = focusResult.focused
+            ? `Brought "${focusResult.title || windowTitleArg || appArg}" to the front.`
+            : `Couldn't find a window matching ${windowTitleArg ? `"${windowTitleArg}"` : `"${appArg}"`} — it may not be open. Call list_windows to see what's actually open.`;
+    } else if (tool.name === 'send_hotkey') {
+        const sendKeysCombo = toSendKeysCombo(String(toolArgs.keys || ''));
+        if (!sendKeysCombo) {
+            result = `"${toolArgs.keys}" isn't a recognized key combo.`;
+        } else {
+            await execPromise(`powershell -Command "$obj = New-Object -ComObject WScript.Shell; $obj.SendKeys('${sendKeysCombo.replace(/'/g, "''")}')"`);
+            result = `Sent ${toolArgs.keys} to the focused window.`;
+        }
     } else if (tool.name === 'set_volume') {
         const script = `$obj = New-Object -ComObject WScript.Shell; for($i=0; $i -lt 50; $i++) { $obj.SendKeys([char]174) }; for($i=0; $i -lt ${Math.floor(toolArgs.level / 2)}; $i++) { $obj.SendKeys([char]175) }`;
         await execPromise(`powershell -Command "${script}"`);
@@ -3593,8 +4098,17 @@ async function handleToolCalls(message: any, userInput: string, config: IConfig,
     // Multi-Step Agent Loop: Allow up to 8 continuous autonomous steps
     const MAX_AGENT_STEPS = 8;
     const isDeepChain = depth >= MAX_AGENT_STEPS;
+    // This model emits long internal reasoning_content before ever writing a
+    // real answer — with tools removed at the step cap it has nothing left to DO
+    // but think, and was observed spending the ENTIRE 3072-token budget on that
+    // internal monologue, hitting finish_reason:"length" with zero actual output
+    // (see CLAUDE session notes: "Repeat of what I did" chain — 3072 reasoning
+    // tokens, empty content, silently fizzled after the real work was already
+    // done). A blunt "stop, one sentence" instruction alone didn't stop the
+    // rambling, so give this specific call enough headroom to still land on real
+    // content after its reasoning instead of running out of budget mid-thought.
     const synthesisSystemPrompt = isDeepChain
-        ? buildSystemPromptWithMemory(config) + '\n\nIMPORTANT: You have reached the maximum step limit. DO NOT call any more tools. Summarize what you have accomplished for the user in natural language.'
+        ? buildSystemPromptWithMemory(config) + '\n\nIMPORTANT: You have reached the maximum step limit. DO NOT call any more tools, and do not keep deliberating about what else to do — there is no more "what else". Immediately write ONE short sentence telling the user what was accomplished.'
         : buildSystemPromptWithMemory(config);
 
     const synthesisHistory = result.length > 2000 ? chatHistory.slice(-2) : chatHistory;
@@ -3602,7 +4116,7 @@ async function handleToolCalls(message: any, userInput: string, config: IConfig,
     const synthesisBody: any = {
         model: config.model,
         stream: false,
-        max_tokens: 3072,
+        max_tokens: isDeepChain ? 6144 : 3072,
         messages: [
             { role: 'system', content: synthesisSystemPrompt },
             ...synthesisHistory,
@@ -3628,6 +4142,21 @@ async function handleToolCalls(message: any, userInput: string, config: IConfig,
         const finalRawText = await finalResponse.text();
         const finalData: any = safeJsonParse(finalRawText);
         const finalRawMessage = finalData?.choices?.[0]?.message;
+        const finalFinishReason = finalData?.choices?.[0]?.finish_reason;
+
+        if (finalRawMessage && isRunawayReasoning(finalFinishReason, finalRawMessage)) {
+            console.log(chalk.yellow(`[LLM]: Ran out of tokens mid-reasoning with no answer at step ${depth + 1} — retrying with a small direct-answer prompt.`));
+            const retryText = await retryForDirectAnswer(config, [
+                ...synthesisHistory,
+                { role: 'user', content: userInput },
+                assistantContextMessage,
+                { role: 'tool', tool_call_id: message.tool_calls[0].id, content: result }
+            ]);
+            if (retryText) {
+                finalRawMessage.content = retryText;
+                finalRawMessage.tool_calls = [];
+            }
+        }
 
         if (finalRawMessage) {
             if (depth < MAX_AGENT_STEPS) {
@@ -3738,6 +4267,22 @@ function hasRecentUIClickActivity(): boolean {
     return !!lastUIClickAttempt && (Date.now() - lastUIClickAttempt.timestamp < 5 * 60 * 1000);
 }
 
+// A fresh "click X" request used to rely entirely on the system prompt telling the
+// model to call 'click_element' with tool_choice "auto" — a weak local model would
+// sometimes ignore that and reach for 'ui_click' with a blind screenshot-guessed
+// coordinate instead, then report success without ever checking it landed on the
+// right element (see: "click the Google bookmark" landing in the middle of a blog
+// article), OR wander into 'list_windows' and stop without ever clicking anything.
+// Force the tool the same way isSpotifyRetry/isUIClickRetry already do for their
+// cases, rather than trusting the prompt alone. Safe even for compound "switch to
+// firefox, then click X" phrasing — click_element resolves and focuses the target
+// window itself (including recovering an app name mentioned in prose when the
+// model doesn't pass a separate 'window' argument), so a prior focus_window call
+// was never actually necessary.
+function isFreshClickIntent(query: string): boolean {
+    return /\bclick(?:ed|ing)?\b/i.test(query);
+}
+
 // Pure social acknowledgment with nothing actionable in it — must be the WHOLE
 // message, not just contain one of these words, so "thanks, now play music" still
 // goes through normal tool selection.
@@ -3757,6 +4302,30 @@ function extractWatchTargetApp(query: string): string {
     const lower = query.toLowerCase();
     const found = KNOWN_WATCHABLE_APPS.find(app => lower.includes(app));
     return found === 'code' ? 'vscode' : (found || '');
+}
+
+// "Turn on/off record[ing]" said directly to JARVIS — the RECORD toggle lives in
+// its own web UI, so this is a real command to act on, not a "system-level element
+// I can't touch" (the model otherwise has no tool for its own page's controls and
+// wrongly treats it as out of reach — this bypasses that entirely).
+function detectRecordToggleIntent(query: string): { turnOn: boolean } | null {
+    const q = query.toLowerCase();
+    if (!/\b(?:record(?:ing)?|learning mode)\b/.test(q)) return null;
+    if (/\b(?:turn on|enable|start|activate|enter|go into|switch on)\b/.test(q)) return { turnOn: true };
+    if (/\b(?:turn off|disable|stop|deactivate|exit|leave|switch off|get out of)\b/.test(q)) return { turnOn: false };
+    return null;
+}
+
+// "Conversation mode" lives entirely in the browser (see index.html's
+// conversationModeEnabled) — there's no server-side state to flip, so this just
+// acknowledges the request and tells the front-end to apply it via the
+// `setConversationMode` flag on the response (see sendToJarvis in index.html).
+function detectConversationModeIntent(query: string): { turnOn: boolean } | null {
+    const q = query.toLowerCase();
+    if (!/\bconversation mode\b/.test(q)) return null;
+    if (/\b(?:turn on|enable|start|activate|enter|go into|switch on)\b/.test(q)) return { turnOn: true };
+    if (/\b(?:turn off|disable|stop|deactivate|exit|leave|switch off|get out of)\b/.test(q)) return { turnOn: false };
+    return null;
 }
 
 function isVisualQuery(query: string): boolean {
@@ -4063,6 +4632,47 @@ app.post('/api/chat', async (req, res) => {
             return;
         }
 
+        // "Turn on/off conversation mode" — this setting lives entirely in the
+        // browser (see index.html), so there's nothing to change server-side; just
+        // acknowledge and hand back a flag the front-end applies (see sendToJarvis).
+        const conversationModeIntent = detectConversationModeIntent(userInput);
+        if (conversationModeIntent) {
+            const ackText = `Conversation mode is ${conversationModeIntent.turnOn ? 'on' : 'off'} now, Sir.`;
+            console.log(chalk.cyan(`[JARVIS]: ${ackText}`));
+            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: ackText });
+            pruneChatHistory();
+            const audioFile = `response_${Date.now()}.wav`;
+            const audioPath = path.join(audioDir, audioFile);
+            await generateSpeech(ackText, audioPath);
+            res.json({ text: ackText, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive(), setConversationMode: conversationModeIntent.turnOn });
+            return;
+        }
+
+        // "Turn on/off record[ing]" / "learning mode" — act on it directly instead of
+        // letting the LLM try (and fail) to click its own page's toggle button via
+        // screen automation.
+        const recordToggleIntent = detectRecordToggleIntent(userInput);
+        if (recordToggleIntent) {
+            let ackText: string;
+            let activeTargetApp = '';
+            if (recordToggleIntent.turnOn) {
+                const targetApp = extractWatchTargetApp(userInput);
+                ({ targetApp: activeTargetApp } = startInputRecording(targetApp));
+                ackText = `Recording is on now, Sir${activeTargetApp ? ` — scoped to ${activeTargetApp}` : ''}. Go ahead, then tell me what you did.`;
+            } else {
+                stopInputRecording();
+                ackText = `Recording is off now, Sir.`;
+            }
+            console.log(chalk.cyan(`[JARVIS]: ${ackText}`));
+            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: ackText });
+            pruneChatHistory();
+            const audioFile = `response_${Date.now()}.wav`;
+            const audioPath = path.join(audioDir, audioFile);
+            await generateSpeech(ackText, audioPath);
+            res.json({ text: ackText, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive(), recordingTargetApp: activeTargetApp });
+            return;
+        }
+
         // "Watch me click/do X" — start recording immediately and give an instant
         // acknowledgment instead of asking the LLM, which (with zero events captured
         // yet) has nothing to reason about and tends to guess the message got cut off.
@@ -4101,10 +4711,28 @@ app.post('/api/chat', async (req, res) => {
         // repeating forever, since ui_click's memory always overrides pixel guesses.
         const isUIClickRetry = isDissatisfactionQuery(userInput) && hasRecentUIClickActivity();
 
+        // LM Studio's OpenAI-compatible endpoint only accepts the STRING tool_choice
+        // values ("none" | "auto" | "required") — the object form
+        // { type: "function", function: { name } } that all three branches below used
+        // to send gets rejected outright with "Invalid tool_choice type: 'object'",
+        // so every one of these forced-tool cases was silently throwing
+        // "LLM Error: Bad Request" instead of forcing anything (discovered while
+        // debugging why a fresh "click X" request wasn't reliably reaching
+        // click_element). Naming a specific tool isn't supported by this backend at
+        // all, so the only way to force one is to shrink the `tools` array down to
+        // just that tool and use tool_choice: "required".
         let toolChoice: any = "auto";
+        let forcedToolNames: string[] | null = null;
         if (forceDirectAnswer) toolChoice = "none";
-        else if (isSpotifyRetry) toolChoice = { type: "function", function: { name: "spotify_play" } };
-        else if (isUIClickRetry) toolChoice = { type: "function", function: { name: "inspect_ui_elements" } };
+        else if (isSpotifyRetry) forcedToolNames = ["spotify_play"];
+        else if (isUIClickRetry) forcedToolNames = ["inspect_ui_elements"];
+        else if (isFreshClickIntent(userInput)) forcedToolNames = ["click_element"];
+
+        const allTools = getToolDefinitions();
+        const toolsForRequest = forcedToolNames
+            ? allTools.filter((t: any) => forcedToolNames!.includes(t.function?.name))
+            : allTools;
+        if (forcedToolNames) toolChoice = "required";
 
         const response = await fetch(config.llm_endpoint, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -4112,7 +4740,7 @@ app.post('/api/chat', async (req, res) => {
                 model: config.model,
                 max_tokens: 3072,
                 messages: [{ role: 'system', content: toolAwarePrompt }, ...chatHistory, userMessagePayload],
-                tools: getToolDefinitions(), tool_choice: toolChoice
+                tools: toolsForRequest, tool_choice: toolChoice
             })
         });
         
@@ -4132,7 +4760,16 @@ app.post('/api/chat', async (req, res) => {
 
         const message = data.choices?.[0]?.message;
         if (!message) throw new Error("No message content in LLM response");
-        
+
+        if (isRunawayReasoning(data.choices?.[0]?.finish_reason, message)) {
+            console.log(chalk.yellow(`[LLM]: Ran out of tokens mid-reasoning with no answer — retrying with a small direct-answer prompt.`));
+            const retryText = await retryForDirectAnswer(config, [...chatHistory, userMessagePayload]);
+            if (retryText) {
+                message.content = retryText;
+                message.tool_calls = [];
+            }
+        }
+
         let responseText = "";
         let screenshotUrl = null;
         let screenshotPath = null;
