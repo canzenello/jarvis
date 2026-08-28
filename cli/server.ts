@@ -446,15 +446,26 @@ function scoreElementNameMatch(elementName: string, description: string): number
 // windows. This is exactly the multi-step reasoning (list_windows, compare x
 // positions, pick a title) that a weak local model kept re-deriving from scratch
 // and looping on; doing it once in code is both faster and actually reliable.
+// A model re-generating a window title it saw earlier in the conversation (e.g.
+// copying it out of a prior list_windows result) doesn't always reproduce it
+// byte-for-byte — observed: focus_window("Blog - Mozilla Firefox") failing to
+// match a window list_windows had *just* reported by that exact-looking name.
+// Collapses dash variants and whitespace runs so one invisible character
+// difference can't break a title match. See the identical fix in
+// focus-window.ps1 for the concrete case this was found from.
+function normalizeTitleForMatch(s: string): string {
+    return s.replace(/[‐-―]/g, '-').replace(/\s+/g, ' ').trim();
+}
+
 function resolveWindowHint(hint: string, windows: IOpenWindow[]): IOpenWindow | null {
     const usable = windows.filter(w => !w.minimized && w.x !== null);
     if (usable.length === 0) return null;
-    const needle = hint.toLowerCase().trim();
+    const needle = normalizeTitleForMatch(hint).toLowerCase();
 
     if (needle === 'left') return [...usable].sort((a, b) => (a.x ?? 0) - (b.x ?? 0))[0];
     if (needle === 'right') return [...usable].sort((a, b) => (a.x ?? 0) - (b.x ?? 0))[usable.length - 1];
 
-    const byTitle = usable.find(w => w.title.toLowerCase().includes(needle));
+    const byTitle = usable.find(w => normalizeTitleForMatch(w.title).toLowerCase().includes(needle));
     if (byTitle) return byTitle;
     const byProcess = usable.find(w => w.process.toLowerCase().includes(needle) || needle.includes(w.process.toLowerCase()));
     if (byProcess) return byProcess;
@@ -3839,12 +3850,44 @@ async function retryForDirectAnswer(config: IConfig, historyMessages: any[]): Pr
     }
 }
 
+// This model (prism-ml/bonsai-27b) appears to have been trained on an XML/Hermes-
+// style tool-calling template (<tool_call><function=name><parameter=key>value
+// </parameter></function></tool_call>) rather than pure OpenAI-style JSON. When it
+// tries to chain several tool calls in one turn — which the function-calling API
+// gives it no real way to do — LM Studio's translation back to JSON leaks that raw
+// template syntax into the LAST parameter's string value instead of dropping it,
+// e.g. observed: {"app":"firefox</parameter>\n</function>\n<tool_call>\n<function=
+// list_windows>...\n<parameter=count>\n5"} for a plain "switch to firefox". The
+// user's real intent ("firefox") is still right there at the front of the string —
+// truncate at the first leaked template marker instead of passing the whole
+// garbage blob down to appKey/description lookups, where it can never match
+// anything.
+const LEAKED_TOOL_TEMPLATE_MARKERS = ['</parameter>', '<tool_call>', '</tool_call>', '<function=', '</function>', '<parameter='];
+function sanitizeToolArgs(args: any): any {
+    if (!args || typeof args !== 'object') return args;
+    for (const key of Object.keys(args)) {
+        if (typeof args[key] !== 'string') continue;
+        let cleaned = args[key];
+        for (const marker of LEAKED_TOOL_TEMPLATE_MARKERS) {
+            const idx = cleaned.indexOf(marker);
+            if (idx !== -1) cleaned = cleaned.slice(0, idx);
+        }
+        cleaned = cleaned.trim();
+        if (cleaned !== args[key]) {
+            console.log(chalk.yellow(`[Tool Args]: Sanitized leaked tool-call template syntax from "${key}": "${args[key].substring(0, 60)}..." -> "${cleaned}"`));
+        }
+        args[key] = cleaned;
+    }
+    return args;
+}
+
 async function handleToolCalls(message: any, userInput: string, config: IConfig, depth = 0): Promise<{text: string, screenshotUrl?: string | undefined, screenshotPath?: string | undefined, weatherCard?: IWeatherCard | undefined}> {
     const tool = message.tool_calls[0].function;
-    
+
     let toolArgs: any = {};
     try {
         toolArgs = safeJsonParse(tool.arguments);
+        toolArgs = sanitizeToolArgs(toolArgs);
     } catch (e) {
         console.error(chalk.red(`[Error]: Failed to parse tool arguments: ${tool.arguments}`));
         const queryMatch = tool.arguments.match(/"query":\s*"(.*?)"/);
