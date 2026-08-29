@@ -1496,14 +1496,31 @@ async function executeManageApplications(args: any): Promise<string> {
             // in the hardcoded map (that used to mean an unlisted-but-running app got a pointless
             // second instance launched instead of being focused).
             const expectedProcess = APP_PROCESS_NAMES[appKey] || (await findRunningProcessFuzzy(appKey))?.processName;
-            if (expectedProcess) {
-                const windows = await getOpenWindows();
-                const alreadyOpen = windows.find(w => w.process.toLowerCase() === expectedProcess.toLowerCase());
-                if (alreadyOpen) {
-                    const focusResult = await focusWindow(alreadyOpen.title);
-                    if (focusResult.focused) {
-                        return `${app} was already running${alreadyOpen.minimized ? ' (minimized)' : ''} — brought it to the front, Sir.`;
-                    }
+            const windows = await getOpenWindows();
+            let alreadyOpen = expectedProcess ? windows.find(w => w.process.toLowerCase() === expectedProcess.toLowerCase()) : undefined;
+
+            // A one-letter mis-transcription ("streamio" vs the real "Stremio" window)
+            // survives the substring/regex matching above completely intact — a
+            // missing/extra letter breaks a contiguous substring match, so
+            // findRunningProcessFuzzy finds nothing and this looked like the app
+            // genuinely wasn't running. Observed live: the model kept re-attempting
+            // "open Streamio" in a loop because it could never see the already-open
+            // "Stremio" window as a match. Near-miss spelling against each window's
+            // own app name (its title's first word, e.g. "Stremio" out of "Stremio -
+            // Freedom to Stream") catches exactly this, the same way
+            // findSimilarSavedAppKey does for saved paths.
+            if (!alreadyOpen) {
+                const threshold = Math.max(1, Math.floor(appKey.length * 0.25));
+                alreadyOpen = windows.find((w) => {
+                    const firstWord = (w.title.split(/[\s\-–—|:]+/)[0] || w.title).toLowerCase();
+                    return firstWord.length > 2 && levenshteinDistance(appKey, firstWord) <= threshold;
+                });
+            }
+
+            if (alreadyOpen) {
+                const focusResult = await focusWindow(alreadyOpen.title);
+                if (focusResult.focused) {
+                    return `${app} was already running${alreadyOpen.minimized ? ' (minimized)' : ''} — brought it to the front, Sir.`;
                 }
             }
         }
