@@ -4356,7 +4356,15 @@ async function handleToolCalls(message: any, userInput: string, config: IConfig,
     } else if (tool.name === 'click_element') {
         result = await executeClickElement(toolArgs, userInput);
     } else if (tool.name === 'ui_type') {
-        await execPromise(`powershell -Command "$obj = New-Object -ComObject WScript.Shell; $obj.SendKeys('${toolArgs.text.replace(/'/g, "''")}{ENTER}')"`);
+        // Select-all + Delete before typing: a defensive retry (click the field again,
+        // type the same text again "just in case" the first attempt didn't land) is
+        // common from this model, since it has no way to visually confirm text landed
+        // without a separate capture_screen call. Without clearing first, that retry
+        // silently concatenates onto whatever's already there — observed live in
+        // Stremio's search box: "inception" typed three times in a row over three
+        // separate turns produced the literal search text "inceptioninception".
+        const clearAndType = `^a{DEL}${toolArgs.text.replace(/'/g, "''")}{ENTER}`;
+        await execPromise(`powershell -Command "$obj = New-Object -ComObject WScript.Shell; $obj.SendKeys('${clearAndType}')"`);
         result = `Typed: ${toolArgs.text}`;
     } else if (tool.name === 'focus_window') {
         const windowTitleArg = typeof toolArgs.windowTitle === 'string' ? toolArgs.windowTitle.trim() : '';
