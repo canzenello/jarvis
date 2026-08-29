@@ -7,13 +7,6 @@
     "x": 583,
     "y": 277
   },
-  "search bar": {
-    "x": 1094,
-    "y": 326,
-    "windowTitle": "Stremio",
-    "windowX": 284,
-    "windowY": 240
-  },
   "google taskbar icon": {
     "x": 854,
     "y": 124,
@@ -84,57 +77,53 @@
     "windowX": 32,
     "windowY": 32
   },
-  "stremio search area": {
-    "x": 100,
-    "y": 80,
-    "windowTitle": "index.html - vs - Visual Studio Code",
-    "windowX": -8,
-    "windowY": 0
+  "search or paste link field": {
+    "x": 1094,
+    "y": 326,
+    "windowTitle": "Stremio",
+    "windowX": 284,
+    "windowY": 240
   },
-  "first inception search result": {
-    "x": 546,
+  "stremio back chevron": {
+    "x": 342,
+    "y": 326,
+    "windowTitle": "Stremio",
+    "windowX": 284,
+    "windowY": 240
+  },
+  "inception poster in nolan results": {
+    "x": 1326,
     "y": 657,
     "windowTitle": "Stremio",
     "windowX": 284,
     "windowY": 240
   },
-  "the first inception search result card": {
-    "x": 1998,
-    "y": 5474,
+  "stremio sources all filter": {
+    "x": 1793,
+    "y": 419,
     "windowTitle": "Stremio",
     "windowX": 284,
     "windowY": 240
   },
-  "the inception search result card showing 148 min / 2010 / 8.8 rating": {
-    "x": 402,
-    "y": 595,
+  "torrentio_row_click": {
+    "x": 1828,
+    "y": 733,
     "windowTitle": "Stremio",
     "windowX": 284,
     "windowY": 240
   },
-  "the all tab in stremio": {
-    "x": 1796,
-    "y": 418,
+  "stremio nav back arrow": {
+    "x": 353,
+    "y": 330,
     "windowTitle": "Stremio",
     "windowX": 284,
     "windowY": 240
   },
-  "torriito 4k hdr inception (2010)": {
-    "x": 521,
-    "y": 595,
+  "inception 4k 3.77gb stream": {
+    "x": 1997,
+    "y": 925,
     "windowTitle": "Stremio",
     "windowX": 284,
     "windowY": 240
-  },
-  "torriito 4k hdr inception (2010) (2160p blu-ray x265 hevc 10bit aac 5.1-jenna ortega uhd - 8.91 gb)": {
-    "x": 521,
-    "y": 595,
-    "windowTitle": "Stremio",
-    "windowX": 284,
-    "windowY": 240
-  },
-  "first search result": {
-    "x": 1998,
-    "y": 1846
   }
 }

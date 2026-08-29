@@ -469,13 +469,34 @@ function scoreElementNameMatch(elementName: string, description: string): number
     if (!name || !desc) return 0;
     if (name === desc) return 1000;
 
-    const nameWords = name.split(/\s+/).filter(w => w.length > 1);
-    const descWords = desc.split(/\s+/).filter(w => w.length > 1);
+    // Stopwords are excluded entirely, not just length-filtered — "the", "in", "of"
+    // etc. are all length > 1 so the old filter kept them, and an EXACT word match
+    // has no length floor (unlike the substring check below), so a description like
+    // "...icon in THE top-left corner" exact-matched an unrelated "THE Odyssey"
+    // element purely on the shared word "the" (observed live: clicked a movie title
+    // instead of a back button, repeatedly, because of this).
+    const STOPWORDS = new Set(['the', 'a', 'an', 'in', 'on', 'of', 'to', 'at', 'for', 'and', 'or', 'is', 'it', 'this', 'that', 'with', 'by']);
+    const nameWords = name.split(/\s+/).filter(w => w.length > 1 && !STOPWORDS.has(w));
+    const descWords = desc.split(/\s+/).filter(w => w.length > 1 && !STOPWORDS.has(w));
     if (nameWords.length === 0 || descWords.length === 0) return 0;
 
+    // Substring containment is only meaningful for words with real content — "on" is
+    // a substring of "button", "to" is a substring of "auto", etc., so without a length
+    // floor short filler words spuriously "match" any longer word that happens to
+    // contain them (observed: "back/previous navigation button" scoring >0 against an
+    // unrelated "House on Haunted Hill" element purely because "on" ⊂ "button").
+    //
+    // A SINGLE-word element name additionally requires an EXACT match, not substring
+    // containment: with only one name-word, any overlap gives 100% nameCoverage (the
+    // dominant 70%-weighted term below) regardless of how much of the description it
+    // actually explains — observed live: a "Play" button scored 77.5 and got clicked
+    // for "stremio player back chevron" purely because "play" ⊂ "player", even though
+    // "back"/"chevron"/"stremio" — 3 of the description's 4 real words — matched
+    // nothing. A multi-word name doesn't have this problem: matching one of several
+    // words caps nameCoverage well below 100%, so substring leniency stays safe there.
     let overlap = 0;
     for (const w of descWords) {
-        if (nameWords.some((nw) => nw === w || nw.includes(w) || w.includes(nw))) overlap++;
+        if (nameWords.some((nw) => nw === w || (nameWords.length > 1 && Math.min(nw.length, w.length) >= 3 && (nw.includes(w) || w.includes(nw))))) overlap++;
     }
     if (overlap === 0) return 0;
 
@@ -562,8 +583,20 @@ function findKnownElement(elementKey: string, windowTitle: string | undefined, w
 // code means one tool call either clicks something or gives a clear reason why
 // not, instead of an open-ended multi-step investigation.
 async function executeClickElement(args: any, userInput: string): Promise<string> {
-    const description = String(args?.description || args?.name || '').trim();
+    let description = String(args?.description || args?.name || '').trim();
     if (!description) return "No description given — say what to click, e.g. 'the search bar'.";
+    // A genuinely reusable label ("search bar", "the Google bookmark") is short and
+    // gets typed near-identically every time, which is exactly what makes remembering
+    // its position safe and valuable. A long free-text description is different EVERY
+    // call even when it means the same target (observed: "...panel on th[e right]"
+    // vs "...panel on the right side" — two calls, one meaning, two different first
+    // guesses) — trusting a remembered hit for these means one bad first guess gets
+    // silently replayed forever instead of re-verified, which is exactly what looped
+    // 4 identical wrong clicks on a Stremio dropdown in testing. So: only the
+    // remembered-position fast path is gated by length below: long descriptions
+    // always re-scan live and are never persisted, short ones behave as before.
+    const SHORT_LABEL_MAX = 40;
+    const isShortLabel = description.length <= SHORT_LABEL_MAX;
     const elementKey = description.toLowerCase();
     let windowHint = typeof args?.window === 'string' ? args.window.trim() : '';
 
@@ -594,7 +627,7 @@ async function executeClickElement(args: any, userInput: string): Promise<string
     const windowTitle = resolvedWindow?.title;
     const isCorrecting = isDissatisfactionQuery(userInput);
 
-    if (!isCorrecting) {
+    if (!isCorrecting && isShortLabel) {
         const known = findKnownElement(elementKey, windowTitle, windows);
         if (known) {
             const { x, y } = adjustForWindowMovement(known, windows);
@@ -625,16 +658,30 @@ async function executeClickElement(args: any, userInput: string): Promise<string
         return `No accessible elements found${windowTitle ? ` in "${windowTitle}"` : ''} even after retrying, Sir — this app may not expose an accessibility tree. Call capture_screen and estimate coordinates instead, or ask the user to teach the position.`;
     }
 
+    // A virtualized list (Stremio's catalog, long scrollable menus, etc.) reports
+    // accessibility elements for rows that are scrolled far out of view — clicking
+    // their real coordinates hits whatever's actually on-screen there instead,
+    // silently doing nothing useful. Reject anything not inside a currently open,
+    // non-minimized window's bounds before it's even eligible to be picked.
+    const onScreen = elements.filter((el) => windows.some((w) =>
+        !w.minimized && w.x !== null && w.y !== null && w.w !== null && w.h !== null &&
+        el.x >= w.x && el.x <= w.x + w.w && el.y >= w.y && el.y <= w.y + w.h));
+
     let best: IUIAutomationElement | null = null;
     let bestScore = 0;
-    for (const el of elements) {
+    for (const el of onScreen) {
         const score = scoreElementNameMatch(el.name, description);
         if (score > bestScore) { bestScore = score; best = el; }
     }
 
-    if (!best) {
-        const listing = elements.slice(0, 40).map((el) => `- "${el.name}" [${el.type}]`).join('\n');
-        return `Couldn't find anything matching "${description}"${windowTitle ? ` in "${windowTitle}"` : ''}, Sir. Available elements:\n${listing}`;
+    // Below this, the match is coincidental word overlap rather than a real hit —
+    // accepting it anyway means silently clicking the wrong thing instead of telling
+    // the caller to look at the actual element list (observed: "back/previous
+    // navigation button" weakly matching an unrelated movie title and clicking it).
+    const MIN_ACCEPTABLE_SCORE = 25;
+    if (!best || bestScore < MIN_ACCEPTABLE_SCORE) {
+        const listing = onScreen.slice(0, 40).map((el) => `- "${el.name}" [${el.type}]`).join('\n');
+        return `Couldn't find a confident match for "${description}"${windowTitle ? ` in "${windowTitle}"` : ''}, Sir. On-screen elements:\n${listing}`;
     }
 
     // Anchor to whichever window this element actually lives in — resolvedWindow
@@ -646,7 +693,9 @@ async function executeClickElement(args: any, userInput: string): Promise<string
     // before clicking so an overlapping window on top doesn't steal the click.
     if (anchorWindow?.title) await focusWindowAndSettle(anchorWindow.title);
     await performMouseClick(best.x, best.y);
-    saveUIElement(elementKey, best.x, best.y, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined);
+    if (isShortLabel) {
+        saveUIElement(elementKey, best.x, best.y, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined);
+    }
     lastUIClickAttempt = { name: elementKey, x: best.x, y: best.y, timestamp: Date.now() };
     return `Clicked "${best.name}" at (${best.x}, ${best.y})${windowTitle ? ` in "${windowTitle}"` : ''}, Sir — matched "${description}".`;
 }
@@ -3927,6 +3976,7 @@ function buildSystemPromptWithMemory(config: IConfig, currentInput?: string): st
   3. 'capture_screen' to see the actual result of what you just typed (search results, a new page, etc.) — do NOT assume it worked.
   4. Based on what you now see, decide and execute the next action yourself (e.g. spotify_play, another click_element) — don't just describe what you'd do, do it.
   Only stop the chain and ask the user when the screen genuinely doesn't show what you expected.
+- 🔎 EVERY SEARCH NEEDS ITS OWN CLICK FIRST: For ANY "search for X" step — including a later search in the same multi-step request (e.g. "search inception, click the first result, then search interstellar") — call 'click_element' on the search bar again immediately before 'ui_type', even if you already clicked it earlier in this conversation. Never skip straight to 'ui_type' on the assumption a field is "still focused" — navigating (clicking a result, going back, a new page loading) drops focus silently, and typing into an unfocused field either does nothing or types into whatever unrelated element happens to have focus instead.
 - Return only the user-facing answer after tools finish. Do not output raw thinking tags to the user.`;
 
     if (lastSearchResults.length > 0) {
@@ -4136,8 +4186,15 @@ async function handleToolCalls(message: any, userInput: string, config: IConfig,
         // phrase a name identically to how it (or the user) named it last time
         // (e.g. "spotify search" vs "spotify search bar").
         let known = elementName ? elements[elementName] : undefined;
+        // The "elementName.includes(k)" side of this is only safe for a genuinely
+        // short label — a model occasionally echoes a whole previous tool-result
+        // sentence back in as 'name' (observed verbatim in jarvis_ui_elements.json),
+        // and a long garbage string contains almost every short saved key as a
+        // substring, so it would spuriously "match" and reuse an unrelated element's
+        // coordinates. Cap it out of that side of the check; exact and "k contains
+        // elementName" matching are unaffected.
         if (!known && elementName) {
-            const matchKey = Object.keys(elements).find(k => k.includes(elementName) || elementName.includes(k));
+            const matchKey = Object.keys(elements).find(k => k.includes(elementName) || (elementName.length <= 60 && elementName.includes(k)));
             if (matchKey) known = elements[matchKey];
         }
 
@@ -4173,7 +4230,10 @@ async function handleToolCalls(message: any, userInput: string, config: IConfig,
         const clickX = adjusted ? adjusted.x : toolArgs.x;
         const clickY = adjusted ? adjusted.y : toolArgs.y;
         const wasReanchored = Boolean(adjusted && (adjusted.x !== known!.x || adjusted.y !== known!.y));
-        if (elementName && !useKnown && typeof toolArgs.x === 'number' && typeof toolArgs.y === 'number') {
+        // A real UI label is a few words at most — anything longer is an echoed
+        // sentence, not a name, and must never be persisted (see the matching guard
+        // above for why saving it would be actively harmful, not just noise).
+        if (elementName && elementName.length <= 60 && !useKnown && typeof toolArgs.x === 'number' && typeof toolArgs.y === 'number') {
             const anchorWindow = windowTitleArg
                 ? windows.find(w => !w.minimized && (w.title.toLowerCase().includes(windowTitleArg.toLowerCase()) || windowTitleArg.toLowerCase().includes(w.title.toLowerCase())))
                 : findWindowContainingPoint(toolArgs.x, toolArgs.y, windows);
