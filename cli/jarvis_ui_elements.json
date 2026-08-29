@@ -97,5 +97,19 @@
     "windowTitle": "Stremio",
     "windowX": 284,
     "windowY": 240
+  },
+  "jarvis electron text input": {
+    "x": 1281,
+    "y": 786,
+    "windowTitle": "JARVIS Interface",
+    "windowX": 530,
+    "windowY": 233
+  },
+  "\"type a message...\" edit field": {
+    "x": 1232,
+    "y": 1082,
+    "windowTitle": "JARVIS Interface",
+    "windowX": 530,
+    "windowY": 233
   }
 }
