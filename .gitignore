@@ -1,4 +1,4 @@
-﻿# Dependencies
+# Dependencies
 node_modules/
 */node_modules/
 
@@ -31,6 +31,7 @@ piper/
 */server_*.log
 *.tmp
 *.temp
+*jarvis_chat_history.json
 
 # Secrets & Local User Auth
 .env
