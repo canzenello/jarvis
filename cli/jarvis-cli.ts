@@ -78,6 +78,14 @@ interface IPersonalProfile {
     updated?: string;
 }
 
+interface IReminder {
+    id: string;
+    message: string;
+    triggerTime: string; // ISO timestamp
+    createdAt: string;
+    fired: boolean;
+}
+
 const BASE_DIR = __dirname.endsWith('dist') ? path.join(__dirname, '..') : __dirname;
 const MEMORY_FILE = path.join(BASE_DIR, 'jarvis_memory.json');
 const TODOS_FILE = path.join(BASE_DIR, 'jarvis_todos.json');
@@ -89,6 +97,7 @@ const ADAPTIVE_LEARNING_FILE = path.join(BASE_DIR, 'jarvis_adaptive_learning.jso
 const USER_PROFILE_FILE = path.join(BASE_DIR, 'jarvis_user_profile.json');
 const TEMPLATES_FILE = path.join(BASE_DIR, 'jarvis_templates.json');
 const ACTION_MEMORY_FILE = path.join(BASE_DIR, 'jarvis_action_memory.json');
+const REMINDERS_FILE = path.join(BASE_DIR, 'jarvis_reminders.json');
 
 const TOOL_GUIDELINES = `
 ### 🚫 HARD PROTOCOL: NO ROLEPLAYING
@@ -116,6 +125,7 @@ Assistant: "<THINKING>Setting volume to 10.</THINKING><TOOL_CALL>set_volume(leve
 - \`read_file\`, \`write_file\`, \`edit_file\`: Local file access.
 - \`web_search(query: string)\`: Live information.
 - \`get_system_info(type: string)\`: Status/Time/Date.
+- \`manage_reminders(action: string, message?: string, when?: string)\`: Set/list/cancel timed reminders (e.g. "remind me to X in 10 minutes").
 
 ### 🔧 TOOL CALLING FORMAT
 - JSON: <TOOL_CALL>{ "name": "tool_name", "arguments": { ... } }</TOOL_CALL>
@@ -2609,7 +2619,10 @@ async function callLLM(history: IMessage[], config: IConfig): Promise<any> {
         console.log(chalk.dim(`[DEBUG] LLM response has tools: ${!!result.choices?.[0]?.message?.tool_calls}`));
         console.log(chalk.dim(`[DEBUG] Full LLM content: "${result.choices?.[0]?.message?.content}"`));
     }
-    return result;
+    // Callers expect the extracted text, not the raw API response object - returning `result` itself
+    // here previously meant every caller got "[object Object]" instead of the actual analysis text.
+    const message = result.choices?.[0]?.message;
+    return message?.content?.trim() || message?.reasoning_content?.trim() || null;
 }
 
 // --- TOOL EXECUTION LOGIC ---
@@ -6427,13 +6440,8 @@ async function executeAnalyzeErrors(args: any): Promise<string> {
             analysisPrompt = `Please analyze this code file (${path}) for errors, syntax issues, logical problems, and best practices. Provide specific line numbers and suggestions for fixes:\n\n${content}`;
         }
         
-        // Store the analysis request to be processed by the LLM
-        global.pendingAnalysis = {
-            prompt: analysisPrompt,
-            filePath: path
-        };
-        
-        return `🔍 Analyzing ${path} for errors and issues...`;
+        const result = await callLLM([{ role: 'user', content: analysisPrompt }], loadConfig());
+        return result ? `🔍 **Error Analysis: ${path}**\n\n${result}` : `❌ No response from LLM while analyzing ${path}`;
     } catch (error: any) {
         return `Error during analysis: ${error.message}`;
     }
@@ -6479,12 +6487,8 @@ ${content}`;
 ${content}`;
         }
         
-        global.pendingAnalysis = {
-            prompt: analysisPrompt,
-            filePath: path
-        };
-        
-        return `🔍 Performing comprehensive code analysis on ${path}...`;
+        const result = await callLLM([{ role: 'user', content: analysisPrompt }], loadConfig());
+        return result ? `🔍 **Comprehensive Code Analysis: ${path}**\n\n${result}` : `❌ No response from LLM while analyzing ${path}`;
     } catch (error: any) {
         return `Error during code analysis: ${error.message}`;
     }
@@ -6532,12 +6536,8 @@ Please provide:
 6. Security considerations
 7. Performance optimization opportunities`;
         
-        global.pendingAnalysis = {
-            prompt: analysisPrompt,
-            filePath: 'PROJECT_ANALYSIS'
-        };
-        
-        return `📊 Analyzing project structure (${structure.length} files found)...`;
+        const result = await callLLM([{ role: 'user', content: analysisPrompt }], loadConfig());
+        return result ? `📊 **Project Analysis** (${structure.length} files found)\n\n${result}` : `❌ No response from LLM while analyzing the project`;
     } catch (error: any) {
         return `Error during project analysis: ${error.message}`;
     }
@@ -6578,12 +6578,8 @@ Please provide:
 
 Make the code production-ready and follow modern coding standards.`;
         
-        global.pendingCodeGen = {
-            prompt: generatePrompt,
-            description: description
-        };
-        
-        return `🚀 Generating code for: ${description}...`;
+        const result = await callLLM([{ role: 'user', content: generatePrompt }], loadConfig());
+        return result ? `🚀 **Generated Code: ${description}**\n\n${result}` : `❌ No response from LLM while generating code`;
     } catch (error: any) {
         return `Error during code generation: ${error.message}`;
     }
@@ -6651,14 +6647,21 @@ Code to fix:
 ${content}`;
         }
         
-        // Store the fix request to be processed by the LLM
         global.pendingFix = {
             prompt: fixPrompt,
             filePath: path,
             backupPath: backupPath
         };
-        
-        return `🔧 Fixing ${path}... (Original backed up to ${backupPath})`;
+
+        const llmResult = await callLLM([{ role: 'user', content: fixPrompt }], loadConfig());
+        if (!llmResult) {
+            return `❌ No response from LLM while fixing ${path}. Original untouched, backup at ${backupPath} can be discarded.`;
+        }
+
+        const fixResult = processFixResponse(llmResult);
+        return fixResult.success
+            ? fixResult.explanation
+            : `⚠️ Could not parse a structured fix for ${path} (backup saved to ${backupPath}, original left untouched):\n\n${llmResult}`;
     } catch (error: any) {
         return `Error during file fix: ${error.message}`;
     }
@@ -6677,13 +6680,16 @@ function processFixResponse(llmResponse: string): { success: boolean; explanatio
             console.log(chalk.yellow(`[DEBUG] Processing fix response for: ${filePath}`));
         }
         
-        // Extract the fixed code and explanation from the structured response
+        // Extract the fixed code and explanation from the structured response. The explanation's
+        // closing tag is treated as optional - models frequently finish the content and just stop
+        // instead of emitting the exact "===END_EXPLANATION===" marker, and the code fix (the part
+        // that actually matters for writing the file) is unaffected by that.
         const codeMatch = llmResponse.match(/===FIXED_CODE===([\s\S]*?)===END_CODE===/);
-        const explanationMatch = llmResponse.match(/===EXPLANATION===([\s\S]*?)===END_EXPLANATION===/);
-        
-        if (codeMatch && explanationMatch) {
+        const explanationMatch = llmResponse.match(/===EXPLANATION===([\s\S]*?)(?:===END_EXPLANATION===|$)/);
+
+        if (codeMatch) {
             const fixedCode = codeMatch[1].trim();
-            const explanation = explanationMatch[1].trim();
+            const explanation = explanationMatch ? explanationMatch[1].trim() : '(no explanation provided)';
             
             if (loadConfig().debug) {
                 console.log(chalk.green(`[DEBUG] Found structured response, writing fixed code to file`));
@@ -8005,7 +8011,7 @@ function detectPaste(input: string): boolean {
 
 async function processPastedContent() {
     const fullContent = pasteDetector.lines.join('\n');
-    
+
     // Check if it looks like code
     if (containsCode(fullContent)) {
         console.log(chalk.cyan(`🔍 Paste detected (${pasteDetector.lines.length} lines) - analyzing code...`));
@@ -8015,12 +8021,11 @@ async function processPastedContent() {
         } catch (error: any) {
             console.log(chalk.red(`❌ Code analysis error: ${error.message}`));
         }
-        process.stdout.write(chalk.cyan('\n🤖 JARVIS > '));
     } else {
-        // Not code - process as regular input
-        const lastLine = pasteDetector.lines[pasteDetector.lines.length - 1];
-        // Let the normal processing handle it
+        // Not code - treat the whole paste as one conversational message rather than discarding it
+        await processHybridRequest(fullContent);
     }
+    process.stdout.write(chalk.cyan('\n🤖 I.A.N > '));
 }
 
 function resetPasteDetector() {
@@ -8391,12 +8396,17 @@ function calculateCyclomaticComplexity(content: string): number {
     ];
     
     let complexity = 1; // Base complexity
-    
+
     complexityKeywords.forEach(keyword => {
-        const matches = content.match(new RegExp(`\\b${keyword}\\b`, 'g'));
+        // Word-boundary wrapping only makes sense for alphabetic keywords - applying it to
+        // symbolic operators like '?' produces an invalid regex ("\b?\b": nothing to repeat).
+        const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const isWordKeyword = /^[a-zA-Z]+$/.test(keyword);
+        const pattern = isWordKeyword ? `\\b${escaped}\\b` : escaped;
+        const matches = content.match(new RegExp(pattern, 'g'));
         if (matches) complexity += matches.length;
     });
-    
+
     return complexity;
 }
 
@@ -9104,6 +9114,13 @@ function generateAllCommands(): string {
 • \`task templates\` - Automation templates
 • \`create task [command]\` - Schedule tasks
 • \`clipboard\` - Clipboard operations
+
+## ⏰ **Reminders**
+• \`remind me to [task] in [X] minutes/hours\` - Set a timed reminder
+• \`remind me at [time] to [task]\` - Set a reminder for a specific time
+• \`list reminders\` - Show pending reminders
+• \`cancel reminder [number]\` - Cancel a specific reminder
+• \`cancel all reminders\` - Cancel all pending reminders
 
 ## 🌐 **Web & Research**
 • \`weather in [location]\` - Weather data
@@ -10693,9 +10710,13 @@ async function handleGitOperations(command: string, branch?: string, message?: s
             if (parseInt(ahead) > 0) result += `⬆️ **Ahead:** ${ahead} commits\n`;
             if (parseInt(behind) > 0) result += `⬇️ **Behind:** ${behind} commits\n`;
             
-            if (statusResult.trim()) {
+            // Split first, then filter empty lines - a blanket .trim() on the whole blob would strip
+            // the leading space off the FIRST status line too (porcelain format uses a leading space
+            // to mean "unmodified in index"), shifting that line's column parsing below.
+            const statusLines = statusResult.split('\n').filter(line => line.length > 0);
+            if (statusLines.length > 0) {
                 result += `\n📝 **Changes:**\n`;
-                statusResult.trim().split('\n').forEach(line => {
+                statusLines.forEach(line => {
                     const status = line.substring(0, 2);
                     const file = line.substring(3);
                     const icon = status.includes('M') ? '📝' : status.includes('A') ? '➕' : status.includes('D') ? '➖' : '❓';
@@ -12498,7 +12519,10 @@ async function executeWindowManagement(args: any): Promise<string> {
 async function executeTaskAutomation(args: any): Promise<string> {
     try {
         const { action, task, schedule, interval, name } = args;
-        
+        // Accept either field as the task identifier for delete/run - the model can plausibly
+        // pass the task name via either 'name' or 'task' since both are present in the schema.
+        const taskIdentifier = name || task;
+
         if (action === 'create' && task) {
             const taskName = name || `JARVIS_${Date.now()}`;
             let scheduleParam = '/sc once /st 23:59';
@@ -12566,13 +12590,13 @@ async function executeTaskAutomation(args: any): Promise<string> {
             return result;
         }
         
-        if (action === 'delete' && name) {
-            const { stdout } = await execPromise(`schtasks /delete /tn "${name}" /f`);
+        if (action === 'delete' && taskIdentifier) {
+            const { stdout } = await execPromise(`schtasks /delete /tn "${taskIdentifier}" /f`);
             return `🗑️ **Background Task Deleted:**\n${stdout}`;
         }
-        
-        if (action === 'run' && name) {
-            const { stdout } = await execPromise(`schtasks /run /tn "${name}"`);
+
+        if (action === 'run' && taskIdentifier) {
+            const { stdout } = await execPromise(`schtasks /run /tn "${taskIdentifier}"`);
             return `🚀 **Background Task Executed:**\n${stdout}`;
         }
         
@@ -12636,6 +12660,217 @@ async function executeClipboardManagement(args: any): Promise<string> {
         return `❌ Invalid clipboard action`;
     } catch (error: any) {
         return `❌ **Clipboard management error:** ${error.message}`;
+    }
+}
+
+// --- Reminders / Timed Alerts ---
+
+const activeReminderTimers: { [id: string]: NodeJS.Timeout } = {};
+const MAX_TIMEOUT_MS = 2147000000; // setTimeout delay cap (~24.8 days)
+
+function loadReminders(): IReminder[] {
+    if (fs.existsSync(REMINDERS_FILE)) {
+        try {
+            return JSON.parse(fs.readFileSync(REMINDERS_FILE, 'utf-8'));
+        } catch {
+            return [];
+        }
+    }
+    return [];
+}
+
+function saveReminders(reminders: IReminder[]): void {
+    fs.writeFileSync(REMINDERS_FILE, JSON.stringify(reminders, null, 2), 'utf-8');
+}
+
+// Parses a time clause like "in 10 minutes", "in 2 hours", "at 5pm", "at 17:30"
+function parseReminderTime(clause: string): Date | null {
+    const now = new Date();
+
+    const relativeMatch = clause.match(/in\s+(\d+)\s*(second|sec|minute|min|hour|hr|day)s?/i);
+    if (relativeMatch) {
+        const amount = parseInt(relativeMatch[1], 10);
+        const unit = relativeMatch[2].toLowerCase();
+        const ms = unit.startsWith('sec') ? amount * 1000
+            : unit.startsWith('min') ? amount * 60 * 1000
+            : (unit.startsWith('hour') || unit.startsWith('hr')) ? amount * 60 * 60 * 1000
+            : amount * 24 * 60 * 60 * 1000;
+        return new Date(now.getTime() + ms);
+    }
+
+    const absoluteMatch = clause.match(/at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i);
+    if (absoluteMatch) {
+        let hour = parseInt(absoluteMatch[1], 10);
+        const minute = absoluteMatch[2] ? parseInt(absoluteMatch[2], 10) : 0;
+        const meridiem = absoluteMatch[3] ? absoluteMatch[3].toLowerCase() : null;
+
+        if (meridiem === 'pm' && hour < 12) hour += 12;
+        if (meridiem === 'am' && hour === 12) hour = 0;
+        if (hour > 23 || minute > 59) return null;
+
+        const target = new Date(now);
+        target.setHours(hour, minute, 0, 0);
+        if (target.getTime() <= now.getTime()) {
+            target.setDate(target.getDate() + 1); // already passed today - schedule for tomorrow
+        }
+        return target;
+    }
+
+    return null;
+}
+
+const REMINDER_TIME_CLAUSE = /(in\s+\d+\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)|at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i;
+
+// Parses "remind me [to] <msg> in/at <time>" and "remind me in/at <time> [to] <msg>"
+function parseReminderRequest(input: string): { message: string; when: Date } | null {
+    let message: string | undefined;
+    let timeClause: string | undefined;
+
+    let match = input.match(new RegExp(`remind\\s+me\\s+(?:to\\s+)?(.+?)\\s+${REMINDER_TIME_CLAUSE.source}\\s*$`, 'i'));
+    if (match) {
+        message = match[1].trim();
+        timeClause = match[2].trim();
+    } else {
+        match = input.match(new RegExp(`remind\\s+me\\s+${REMINDER_TIME_CLAUSE.source}\\s+(?:to\\s+)?(.+)$`, 'i'));
+        if (match) {
+            timeClause = match[1].trim();
+            message = match[2].trim();
+        }
+    }
+
+    if (!message || !timeClause) return null;
+
+    const when = parseReminderTime(timeClause);
+    if (!when) return null;
+
+    return { message, when };
+}
+
+function scheduleReminderTimer(reminder: IReminder): void {
+    const delay = new Date(reminder.triggerTime).getTime() - Date.now();
+
+    if (delay > MAX_TIMEOUT_MS) {
+        // setTimeout can't hold delays this long - chain through the max in chunks
+        activeReminderTimers[reminder.id] = setTimeout(() => scheduleReminderTimer(reminder), MAX_TIMEOUT_MS);
+        return;
+    }
+
+    activeReminderTimers[reminder.id] = setTimeout(() => {
+        fireReminder(reminder);
+        const reminders = loadReminders();
+        const target = reminders.find(r => r.id === reminder.id);
+        if (target) {
+            target.fired = true;
+            saveReminders(reminders);
+        }
+        delete activeReminderTimers[reminder.id];
+    }, Math.max(delay, 0));
+}
+
+// Reschedules any pending reminders on startup; fires overdue ones immediately (missed while JARVIS wasn't running)
+function scheduleReminderTimers(): void {
+    const reminders = loadReminders();
+    let changed = false;
+
+    for (const reminder of reminders) {
+        if (reminder.fired) continue;
+        if (new Date(reminder.triggerTime).getTime() <= Date.now()) {
+            fireReminder(reminder);
+            reminder.fired = true;
+            changed = true;
+        } else {
+            scheduleReminderTimer(reminder);
+        }
+    }
+
+    if (changed) saveReminders(reminders);
+}
+
+function fireReminder(reminder: IReminder): void {
+    console.log('\n' + chalk.bgYellow.black(' ⏰ REMINDER ') + ' ' + chalk.yellow.bold(reminder.message) + '\n');
+    process.stdout.write('\x07'); // terminal bell
+
+    // Best-effort native popup - failure here is silent, the terminal alert above always fires
+    const safeMessage = reminder.message.replace(/'/g, "''").replace(/[`$]/g, '').slice(0, 300);
+    const popupScript = `Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('${safeMessage}', 'JARVIS Reminder', 'OK', 'Information')`;
+    execPromise(`powershell -NoProfile -Command "${popupScript}"`).catch(() => {});
+}
+
+async function executeReminders(args: any): Promise<string> {
+    try {
+        const { action, message, when, index } = args;
+
+        if (action === 'set') {
+            // 'when' may arrive as a Date (deterministic parser) or a string (LLM tool call)
+            let whenDate: Date | null = when instanceof Date ? when : null;
+            if (!whenDate && typeof when === 'string') {
+                whenDate = parseReminderTime(when) || parseReminderTime(`in ${when}`) || parseReminderTime(`at ${when}`);
+            }
+
+            if (!message || !whenDate) {
+                return `❌ Couldn't understand that reminder. Try: "remind me to take out the trash in 20 minutes" or "remind me at 5pm to call mom"`;
+            }
+
+            const reminder: IReminder = {
+                id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+                message,
+                triggerTime: whenDate.toISOString(),
+                createdAt: new Date().toISOString(),
+                fired: false
+            };
+
+            const reminders = loadReminders();
+            reminders.push(reminder);
+            saveReminders(reminders);
+            scheduleReminderTimer(reminder);
+
+            return `⏰ **Reminder set:** "${message}"\n🕐 Firing: ${whenDate.toLocaleString()}\n\n*Note: JARVIS needs to stay running for this to fire.*`;
+        }
+
+        if (action === 'list') {
+            const reminders = loadReminders().filter(r => !r.fired);
+            if (reminders.length === 0) {
+                return `⏰ No pending reminders. Try "remind me to X in 10 minutes"`;
+            }
+            reminders.sort((a, b) => new Date(a.triggerTime).getTime() - new Date(b.triggerTime).getTime());
+            const lines = reminders.map((r, i) => `  ${i + 1}. "${r.message}" - ${new Date(r.triggerTime).toLocaleString()}`);
+            return `⏰ **Pending Reminders:**\n${lines.join('\n')}\n\n*Cancel with "cancel reminder [number]"*`;
+        }
+
+        if (action === 'cancel_all') {
+            const reminders = loadReminders();
+            const pending = reminders.filter(r => !r.fired);
+            for (const r of pending) {
+                if (activeReminderTimers[r.id]) {
+                    clearTimeout(activeReminderTimers[r.id]);
+                    delete activeReminderTimers[r.id];
+                }
+            }
+            saveReminders(reminders.filter(r => r.fired));
+            return `⏰ Cancelled ${pending.length} reminder(s)`;
+        }
+
+        if (action === 'cancel') {
+            const reminders = loadReminders();
+            const pending = reminders.filter(r => !r.fired).sort((a, b) => new Date(a.triggerTime).getTime() - new Date(b.triggerTime).getTime());
+
+            if (!index || index < 1 || index > pending.length) {
+                return `❌ No reminder at that number. Use "list reminders" to see valid numbers.`;
+            }
+
+            const target = pending[index - 1];
+            if (activeReminderTimers[target.id]) {
+                clearTimeout(activeReminderTimers[target.id]);
+                delete activeReminderTimers[target.id];
+            }
+            const remaining = reminders.filter(r => r.id !== target.id);
+            saveReminders(remaining);
+            return `⏰ Cancelled reminder: "${target.message}"`;
+        }
+
+        return `❌ Invalid reminder action`;
+    } catch (error: any) {
+        return `❌ **Reminder error:** ${error.message}`;
     }
 }
 
@@ -13105,7 +13340,7 @@ async function executeHandlePersonalInfo(args: any): Promise<string> {
             
             // Handle name setting
             if (userLower.includes('my name is') || userLower.includes('call me')) {
-                const nameMatch = input.match(/(?:my name is|call me)\s+([a-zA-Z\s]+)/i);
+                const nameMatch = input.match(/(?:my name is|call me)\s+([a-zA-Z]+(?:[\s-][a-zA-Z]+){0,2})/i);
                 if (nameMatch && nameMatch[1]) {
                     const name = nameMatch[1].trim();
                     userProfile.name = name;
@@ -13386,6 +13621,68 @@ async function handleRememberedActionCommand(userInput: string): Promise<string 
     return null;
 }
 
+// Deterministic reminder handling - bypasses the LLM so time math ("in 20 minutes") is always correct
+async function handleReminderCommand(userInput: string): Promise<string | null> {
+    if (/remind\s+me\b/i.test(userInput)) {
+        const parsed = parseReminderRequest(userInput);
+        if (!parsed) {
+            return `❌ Couldn't understand that reminder. Try: "remind me to take out the trash in 20 minutes" or "remind me at 5pm to call mom"`;
+        }
+        return await executeReminders({ action: 'set', message: parsed.message, when: parsed.when });
+    }
+
+    const cancelMatch = userInput.match(/\b(cancel|delete|remove)\s+(all\s+)?reminders?\b(?:\s+(\d+))?/i);
+    if (cancelMatch) {
+        if (cancelMatch[2]) return await executeReminders({ action: 'cancel_all' });
+        if (cancelMatch[3]) return await executeReminders({ action: 'cancel', index: parseInt(cancelMatch[3], 10) });
+        return await executeReminders({ action: 'cancel' });
+    }
+
+    if (/\b(list|show|view|my)\s+reminders?\b|reminders?\s+list\b/i.test(userInput)) {
+        return await executeReminders({ action: 'list' });
+    }
+
+    return null;
+}
+
+// Deterministic mode-switching / help handling. mode_selection has no native tool schema and no
+// dispatcher case in the live path, so the LLM has no way to actually fulfill "switch to X mode" -
+// it's a fixed enum with no ambiguity, so handle it directly rather than relying on the LLM.
+const MODE_ALIASES: { [key: string]: PromptMode } = {
+    startup: 'startup',
+    chat: 'chat', conversation: 'chat', general: 'chat',
+    coding: 'coding', code: 'coding', programming: 'coding', dev: 'coding',
+    sysadmin: 'sysadmin', system: 'sysadmin', admin: 'sysadmin',
+    research: 'research',
+    debug: 'debug', debugging: 'debug', troubleshoot: 'debug', troubleshooting: 'debug',
+    creative: 'creative', writing: 'creative'
+};
+
+async function handleModeAndHelpCommand(userInput: string): Promise<string | null> {
+    const trimmed = userInput.trim();
+    const lower = trimmed.toLowerCase();
+
+    if (lower === 'help' || lower === '?') {
+        return await executeShowHelp({});
+    }
+
+    if (/^(current mode|show mode|show current mode|what mode|which mode)\b/i.test(lower)) {
+        return showCurrentMode();
+    }
+
+    const modeMatch = trimmed.match(/^(?:switch to|change to|enter|use)\s+(\w+)(?:\s+mode)?$/i);
+    if (modeMatch) {
+        const targetMode = MODE_ALIASES[modeMatch[1].toLowerCase()];
+        if (!targetMode) return null; // not a recognized mode name - let the LLM interpret it (e.g. a profile switch)
+
+        const result = await executeModeSelection({ mode: targetMode });
+        updateSystemPrompt(loadConfig());
+        return result;
+    }
+
+    return null;
+}
+
 
 // --- MAIN AGENT LOOP ---
 
@@ -13551,6 +13848,827 @@ function getToolDefinitions() {
                     required: ["file_path", "old_string", "new_string"]
                 }
             }
+        },
+        {
+            type: "function",
+            function: {
+                name: "get_system_info",
+                description: "Get the current system time, date, or full system/hardware info. Use this for any 'what time is it' / 'what's the date' type question.",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        type: { type: "string", enum: ["time", "date", "full"], description: "What info to return; defaults to full system info" }
+                    }
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "system_monitoring",
+                description: "Show running processes, memory usage, CPU, disk, or network status",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        type: { type: "string", enum: ["processes", "memory", "cpu", "disk", "network"], description: "What to monitor; defaults to processes" }
+                    }
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "manage_reminders",
+                description: "Set, list, or cancel timed reminders (e.g. 'remind me to X in 10 minutes')",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["set", "list", "cancel", "cancel_all"] },
+                        message: { type: "string", description: "What to be reminded about (for action=set)" },
+                        when: { type: "string", description: "When to fire, e.g. 'in 20 minutes' or 'at 5pm' (for action=set)" },
+                        index: { type: "number", description: "1-based reminder number from the list (for action=cancel)" }
+                    },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "file_scanner",
+                description: "Scan a directory for real file/folder statistics, largest files, recent activity, and file types",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        path: { type: "string", description: "Directory to scan; defaults to the current directory" }
+                    }
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "search_files",
+                description: "Search file contents across the project for a text pattern",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        pattern: { type: "string", description: "Text or regex pattern to search for" },
+                        file_pattern: { type: "string", description: "Glob of files to search, e.g. '**/*.ts'" }
+                    },
+                    required: ["pattern"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "create_file",
+                description: "Create a new file with a smart starter template based on its extension",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        fileName: { type: "string", description: "Name (and optional path) of the file to create" },
+                        content: { type: "string", description: "Optional content; a template is generated if omitted" }
+                    },
+                    required: ["fileName"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "code_analysis",
+                description: "Analyze a pasted block of code for language, structure, complexity, and issues",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        code: { type: "string", description: "The source code to analyze" }
+                    },
+                    required: ["code"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "syntax_checker",
+                description: "Check, lint, or auto-fix syntax issues in a source file, or validate the whole project",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["check", "fix", "lint", "validate", "setup"] },
+                        file: { type: "string", description: "Path to the file (required for check/fix/lint)" },
+                        language: { type: "string", description: "Language override, e.g. 'typescript', 'python'" }
+                    },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "task_automation",
+                description: "Create, list, run, or delete scheduled Windows background tasks",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["create", "list", "monitor", "delete", "run", "templates"] },
+                        task: { type: "string", description: "The command to schedule (required for action=create)" },
+                        schedule: { type: "string", enum: ["daily", "hourly", "startup", "idle"], description: "When the task should run (for action=create)" },
+                        name: { type: "string", description: "The task's name - required to identify which task to delete or run (action=delete/run), and optionally sets the name when creating one" }
+                    },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "window_management",
+                description: "List active windows, or minimize/maximize/close a specific application's window",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["list", "minimize", "maximize", "close"] },
+                        app: { type: "string", description: "App/window name (required for minimize/maximize/close)" }
+                    },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "scrape_website",
+                description: "Fetch and extract readable text content from a webpage URL",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        url: { type: "string", description: "Full URL of the page to scrape" }
+                    },
+                    required: ["url"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "list_commands",
+                description: "List all available JARVIS commands, optionally filtered by category or search keyword",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        category: { type: "string", description: "Category to filter by, e.g. 'system', 'files', 'web'" },
+                        search: { type: "string", description: "Keyword to search commands for" }
+                    }
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "show_learning_data",
+                description: "Show what JARVIS has learned about the user's habits, preferences, and command patterns",
+                parameters: { type: "object", properties: {} }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "learn_command",
+                description: "Teach JARVIS that a specific phrase should map to a specific tool/action",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        pattern: { type: "string", description: "The phrase to recognize" },
+                        action: { type: "string", description: "The tool name it should trigger" }
+                    },
+                    required: ["pattern", "action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "toggle_debug",
+                description: "Turn debug logging on or off",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        state: { type: "string", enum: ["on", "off"] }
+                    },
+                    required: ["state"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "toggle_stream",
+                description: "Turn streamed responses on or off",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        enable: { type: "boolean" }
+                    }
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "read_own_code",
+                description: "Show statistics and a summary of JARVIS's own source code",
+                parameters: { type: "object", properties: {} }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "modify_own_code",
+                description: "Add a new self-generated feature to JARVIS's codebase",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["add_feature", "help"] },
+                        featureName: { type: "string", description: "Description of the feature to add" }
+                    },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "clipboard_management",
+                description: "Get the current clipboard text, or set the clipboard to new text",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["get", "set"] },
+                        text: { type: "string", description: "Text to copy to the clipboard (for action=set)" }
+                    },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "bulk_file_operations",
+                description: "Preview a bulk file rename across a directory (dry-run only, does not actually rename anything)",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        operation: { type: "string", enum: ["rename"] },
+                        pattern: { type: "string", description: "Format: '<fromPattern> to <toPattern> in <directory>', e.g. '*.txt to *.bak in C:\\temp'" }
+                    },
+                    required: ["operation", "pattern"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "modify_prompts",
+                description: "View or update JARVIS's system prompt for a specific personality mode",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["update", "list"] },
+                        mode: { type: "string", enum: ["chat", "coding", "sysadmin", "research", "debug", "creative", "startup"] },
+                        newPrompt: { type: "string", description: "The new prompt text (for action=update)" }
+                    },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "get_weather",
+                description: "Get current weather and forecast for a location",
+                parameters: {
+                    type: "object",
+                    properties: { location: { type: "string", description: "City or place name" } },
+                    required: ["location"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "get_stock",
+                description: "Get current stock price and market data for a ticker symbol",
+                parameters: {
+                    type: "object",
+                    properties: { symbol: { type: "string", description: "Stock ticker symbol, e.g. AAPL" } },
+                    required: ["symbol"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "get_news",
+                description: "Get the latest news, optionally about a specific topic",
+                parameters: {
+                    type: "object",
+                    properties: { topic: { type: "string", description: "Topic to filter by, or 'general' for top headlines" } },
+                    required: ["topic"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "analyze_github",
+                description: "Fetch and summarize a GitHub repository's info (stars, description, activity, license)",
+                parameters: {
+                    type: "object",
+                    properties: { repo: { type: "string", description: "Repository in 'owner/repo' format" } },
+                    required: ["repo"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "search_stackoverflow",
+                description: "Search Stack Overflow for solutions to a coding problem",
+                parameters: {
+                    type: "object",
+                    properties: { query: { type: "string", description: "The problem or error to search for" } },
+                    required: ["query"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "save_project_context",
+                description: "Analyze the current directory and save it as a tracked project (name, type, technologies)",
+                parameters: { type: "object", properties: {} }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "show_project_history",
+                description: "Show previously tracked projects and when they were last accessed",
+                parameters: { type: "object", properties: {} }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "project_scaffold",
+                description: "List available project templates, show template details, or generate a new project from one",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["list", "details", "create"] },
+                        template: { type: "string", description: "Template id, e.g. 'react', 'backend-express', 'python-cli', 'fullstack' (for details/create)" },
+                        name: { type: "string", description: "Name for the new project (for action=create)" },
+                        path: { type: "string", description: "Target directory (for action=create); defaults to a new folder in the current directory" }
+                    },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "list_files",
+                description: "List the files and folders directly inside a directory",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        path: { type: "string", description: "Directory to list" },
+                        ignore: { type: "array", items: { type: "string" }, description: "Glob patterns to exclude" }
+                    },
+                    required: ["path"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "search_in_files",
+                description: "Search file contents for a regex pattern across a directory, grep-style",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        pattern: { type: "string", description: "Regex pattern to search for" },
+                        path: { type: "string", description: "Directory to search; defaults to the current directory" },
+                        glob: { type: "string", description: "Glob of files to include, e.g. '**/*.ts'" },
+                        case_insensitive: { type: "boolean" }
+                    },
+                    required: ["pattern"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "file_explorer",
+                description: "Browse a file or directory - shows file info, or lists directory contents with type icons",
+                parameters: {
+                    type: "object",
+                    properties: { path: { type: "string", description: "File or directory to explore; defaults to the current directory" } }
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "create_diagram",
+                description: "Generate a simple ASCII diagram (flowchart, architecture, class/UML, or generic) from a text description",
+                parameters: {
+                    type: "object",
+                    properties: { description: { type: "string", description: "What kind of diagram and what it should show, e.g. 'flowchart for login process'" } },
+                    required: ["description"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "feedback_collection",
+                description: "Record the user's rating of a previous response, to improve future ones",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        command: { type: "string", description: "The command being rated" },
+                        response: { type: "string", description: "The response being rated" },
+                        rating: { type: "string", enum: ["helpful", "unhelpful", "better", "perfect"] },
+                        comment: { type: "string", description: "Optional free-text note" }
+                    },
+                    required: ["rating"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "adapt_preferences",
+                description: "Update the user's communication/response preferences (style, help level, emojis, suggestions, domains of interest)",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        style: { type: "string", enum: ["concise", "detailed", "technical"] },
+                        helpLevel: { type: "string", enum: ["beginner", "intermediate", "expert"] },
+                        emojis: { type: "boolean" },
+                        suggestions: { type: "boolean" },
+                        domains: { type: "array", items: { type: "string" } }
+                    }
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "smart_suggestions",
+                description: "Show personalized command suggestions based on time of day, context, and past usage patterns",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        context: { type: "string", description: "Current context/mode, e.g. 'coding'" },
+                        currentCommand: { type: "string", description: "The command just run, to suggest a logical next step" }
+                    }
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "learn_preferences",
+                description: "Analyze recently read files to learn the user's coding style (indentation, semicolons, etc.)",
+                parameters: { type: "object", properties: {} }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "web_fetch",
+                description: "Fetch a webpage and extract its main readable text content (saved to the knowledge base too)",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        url: { type: "string", description: "Full URL to fetch" },
+                        prompt: { type: "string", description: "Optional topic label to file this content under" }
+                    },
+                    required: ["url"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "todo_write",
+                description: "Replace the current todo list with a new set of todos",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        todos: {
+                            type: "array",
+                            description: "Full list of todo items",
+                            items: {
+                                type: "object",
+                                properties: {
+                                    content: { type: "string" },
+                                    status: { type: "string", enum: ["pending", "in_progress", "completed"] }
+                                },
+                                required: ["content", "status"]
+                            }
+                        }
+                    },
+                    required: ["todos"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "search_knowledge",
+                description: "Search the persistent knowledge base by keyword (broader than recall_fact's topic lookup)",
+                parameters: {
+                    type: "object",
+                    properties: { query: { type: "string" } },
+                    required: ["query"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "take_screenshot",
+                description: "Capture a screenshot of the desktop and save it to disk",
+                parameters: { type: "object", properties: {} }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "analyze_screenshot",
+                description: "Analyze the most recently taken screenshot using vision (requires a vision-capable model and a prior take_screenshot call)",
+                parameters: { type: "object", properties: {} }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "manage_windows_services",
+                description: "List Windows services, or start/stop/restart one by name",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["list", "start", "stop", "restart"] },
+                        service: { type: "string", description: "Service name (required for start/stop/restart)" }
+                    },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "manage_processes",
+                description: "Monitor system processes for high memory/CPU usage, watch/restart/kill a specific process, or get optimization suggestions",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["monitor", "restart", "optimize", "watch", "list", "kill"] },
+                        process: { type: "string", description: "Process name or PID (required for restart/watch/kill)" }
+                    },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "intelligent_code_assistant",
+                description: "Deeper code assistance: structural analysis of a file, contextual suggestions, project insight, debugging help, or refactor suggestions",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["analyze", "suggest", "project-insight", "debug-help", "refactor"] },
+                        file: { type: "string", description: "File path (for analyze/refactor)" },
+                        query: { type: "string", description: "Question or focus area (for suggest/debug-help/refactor)" },
+                        project: { type: "string", description: "Project root path (for project-insight)" }
+                    },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "registry_operations",
+                description: "Query a Windows registry key (read-only)",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        operation: { type: "string", enum: ["query"] },
+                        key: { type: "string", description: "Registry key path" }
+                    },
+                    required: ["operation", "key"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "environment_management",
+                description: "List environment variables",
+                parameters: {
+                    type: "object",
+                    properties: { action: { type: "string", enum: ["list"] } },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "advanced_file_search",
+                description: "Search the whole C: drive for files matching a name pattern (slower, broader than search_files)",
+                parameters: {
+                    type: "object",
+                    properties: { query: { type: "string", description: "Filename pattern to search for" } },
+                    required: ["query"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "file_permissions",
+                description: "Show the access control / permissions for a file or folder",
+                parameters: {
+                    type: "object",
+                    properties: { path: { type: "string" } },
+                    required: ["path"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "drive_management",
+                description: "Show disk/drive information (size, free space, type) for all drives",
+                parameters: {
+                    type: "object",
+                    properties: { action: { type: "string", enum: ["info"] } },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "hotkey_management",
+                description: "Show info about a requested Windows hotkey (informational reference, does not register real hotkeys)",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["create"] },
+                        hotkey: { type: "string", description: "The hotkey combination being asked about" }
+                    },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "smart_project_context",
+                description: "Deep project analysis: architecture insight, codebase navigation, file relationships, code hotspots, or workspace management",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["analyze", "navigate", "relationships", "hotspots", "workspace"] },
+                        path: { type: "string", description: "Project root (for action=analyze)" },
+                        file: { type: "string", description: "File path (for action=relationships)" },
+                        query: { type: "string", description: "Search query (for navigate/workspace)" }
+                    },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "package_manager",
+                description: "Run a package manager command (npm, pip, cargo, or yarn) - install, uninstall, update, list, etc. This modifies the project's real dependencies.",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        manager: { type: "string", enum: ["npm", "pip", "cargo", "yarn"] },
+                        action: { type: "string", description: "e.g. install, uninstall, update, list, audit, run (varies by manager)" },
+                        package: { type: "string", description: "Package name (for install/uninstall/update/show)" }
+                    },
+                    required: ["manager", "action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "contextual_error_analysis",
+                description: "Analyze an error message with context, start a debug session, parse error logs, suggest a fix, or run preventive analysis",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["analyze", "debug-session", "parse-logs", "suggest-fix", "error-patterns", "preventive-analysis"] },
+                        error: { type: "string", description: "The error message (for analyze/suggest-fix)" },
+                        file: { type: "string", description: "Related file path" },
+                        language: { type: "string", description: "Programming language" },
+                        logs: { type: "string", description: "Log content or path (for parse-logs)" }
+                    },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "dev_workflow_integration",
+                description: "Git operations (status/commit - modifies real git history), run tests, run the build, deploy, check workflow status, or manage CI/CD",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["git", "test", "build", "deploy", "workflow-status", "ci-cd"] },
+                        command: { type: "string", description: "For action=git: 'status' or 'commit'. For others, an optional sub-command." },
+                        branch: { type: "string" },
+                        message: { type: "string", description: "Commit message (for git commit)" },
+                        files: { type: "array", items: { type: "string" }, description: "Specific files to stage (for git commit); defaults to all changes" }
+                    },
+                    required: ["action"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "analyze_errors",
+                description: "Ask the LLM to analyze the most recently read file (via read_file) for errors and issues",
+                parameters: { type: "object", properties: {} }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "analyze_code_deep",
+                description: "Ask the LLM for a comprehensive quality/security/performance review of the most recently read file (via read_file)",
+                parameters: { type: "object", properties: {} }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "analyze_project",
+                description: "Ask the LLM to analyze the current project's structure, architecture, and dependencies",
+                parameters: { type: "object", properties: {} }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "generate_code",
+                description: "Ask the LLM to generate new code for a described task, aware of the current project's context",
+                parameters: {
+                    type: "object",
+                    properties: { description: { type: "string", description: "What the code should do" } },
+                    required: ["description"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "fix_file",
+                description: "Ask the LLM to fix errors in the most recently read file (via read_file) and overwrite it with the fix - a .backup copy is saved first",
+                parameters: { type: "object", properties: {} }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "test_automation",
+                description: "Discover test frameworks in the project, run the test suite, analyze coverage, generate tests for a file, or start a test watcher",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        action: { type: "string", enum: ["discover", "run", "coverage", "generate", "watch"] },
+                        target: { type: "string", description: "Specific test target (for action=run)" },
+                        file: { type: "string", description: "File to generate tests for or analyze coverage on" }
+                    },
+                    required: ["action"]
+                }
+            }
         }
     ];
 }
@@ -13614,6 +14732,8 @@ async function parseCommandWithLLM(userInput: string, history: IMessage[]): Prom
             let buffer = "";
             let isThinking = false;
             let isToolCall = false;
+            let streamHold = ""; // small trailing buffer held back in case it's a tag split across chunks
+            const streamedToolCalls: { [index: number]: { name: string; arguments: string } } = {};
 
             process.stdout.write(chalk.cyan('I.A.N: '));
 
@@ -13648,46 +14768,88 @@ async function parseCommandWithLLM(userInput: string, history: IMessage[]): Prom
 
                             if (delta.content) {
                                 fullContent += delta.content;
-                                
-                                // Basic tag detection in stream
-                                if (delta.content.includes('<THINKING>')) {
-                                    isThinking = true;
-                                    process.stdout.write(chalk.yellow('\n🧠 Thinking: '));
-                                }
-                                if (delta.content.includes('<TOOL_CALL>')) isToolCall = true;
+                                streamHold += delta.content;
 
-                                // Only print if not inside a tool call
-                                if (!isToolCall) {
-                                    if (isThinking) {
-                                        process.stdout.write(chalk.italic.yellow(delta.content.replace('<THINKING>', '').replace('</THINKING>', '')));
-                                    } else {
-                                        process.stdout.write(delta.content.replace('</THINKING>', ''));
+                                // Re-derive tag state from the FULL accumulated content, not just this chunk -
+                                // tags like <TOOL_CALL> are frequently split across stream chunks by the
+                                // tokenizer, so a per-chunk substring check misses them and leaks raw
+                                // tool-call JSON straight into the visible chat response.
+                                const toolOpens = (fullContent.match(/<TOOL_CALL>/g) || []).length;
+                                const toolCloses = (fullContent.match(/<\/TOOL_CALL>/g) || []).length;
+                                isToolCall = toolOpens > toolCloses;
+
+                                // Hold back a short tail that could be an in-progress tag until more
+                                // content arrives to confirm or refute it, then flush everything before it.
+                                const HOLD_BACK = 12; // length of the longest tag scanned for: "</TOOL_CALL>"
+                                while (streamHold.length > HOLD_BACK) {
+                                    const safe = streamHold.slice(0, streamHold.length - HOLD_BACK);
+                                    streamHold = streamHold.slice(streamHold.length - HOLD_BACK);
+
+                                    if (safe.includes('<THINKING>')) {
+                                        isThinking = true;
+                                        process.stdout.write(chalk.yellow('\n🧠 Thinking: '));
+                                    }
+
+                                    if (!isToolCall) {
+                                        const toPrint = safe.replace(/<\/?THINKING>|<\/?TOOL_CALL>/g, '');
+                                        if (toPrint) {
+                                            process.stdout.write(isThinking ? chalk.italic.yellow(toPrint) : toPrint);
+                                        }
+                                    }
+
+                                    if (safe.includes('</THINKING>')) {
+                                        isThinking = false;
+                                        process.stdout.write('\n');
                                     }
                                 }
-
-                                if (delta.content.includes('</THINKING>')) {
-                                    isThinking = false;
-                                    process.stdout.write('\n');
-                                }
-                                if (delta.content.includes('</TOOL_CALL>')) isToolCall = false;
                             }
                             
-                            // Handle tool calls from the API during stream
+                            // Handle native tool calls from the API during stream - accumulate fragments by index
+                            // (OpenAI-style streaming sends name/arguments split across multiple chunks)
                             if (delta.tool_calls && delta.tool_calls.length > 0) {
-                                const toolCall = delta.tool_calls[0].function;
-                                if (toolCall && toolCall.name) {
-                                    // This is a native tool call, we'll collect it
-                                    // But since we're streaming string content, let's just note it
-                                    // For simplicity in this CLI, we'll convert it to our tag format at the end
+                                for (const tc of delta.tool_calls) {
+                                    const idx = tc.index ?? 0;
+                                    if (!streamedToolCalls[idx]) {
+                                        streamedToolCalls[idx] = { name: '', arguments: '' };
+                                    }
+                                    if (tc.function?.name) streamedToolCalls[idx].name += tc.function.name;
+                                    if (tc.function?.arguments) streamedToolCalls[idx].arguments += tc.function.arguments;
                                 }
                             }
-                        } catch (e) {
-                            // Ignore parsing errors for incomplete JSON
+                        } catch (e: any) {
+                            // Ignore parsing errors for incomplete JSON, but surface them in debug mode -
+                            // a swallowed error here silently drops the whole chunk, tool calls included.
+                            if (currentConfig.debug) {
+                                console.log(chalk.dim(`\n[DEBUG] Stream chunk parse error: ${e.message}`));
+                            }
                         }
                     }
                 }
             }
+            // Flush whatever's left in the hold-back buffer once streaming is done
+            if (streamHold && !isToolCall) {
+                const toPrint = streamHold.replace(/<\/?THINKING>|<\/?TOOL_CALL>/g, '');
+                if (toPrint) {
+                    process.stdout.write(isThinking ? chalk.italic.yellow(toPrint) : toPrint);
+                }
+            }
             process.stdout.write('\n');
+
+            if (currentConfig.debug) {
+                console.log(chalk.dim(`[DEBUG] Native tool calls captured: ${JSON.stringify(streamedToolCalls)}`));
+            }
+
+            // Convert an accumulated native tool call into the app's <TOOL_CALL> tag format
+            const toolCallIndex = Object.keys(streamedToolCalls).map(Number).sort((a, b) => a - b)[0];
+            if (toolCallIndex !== undefined) {
+                const collected = streamedToolCalls[toolCallIndex];
+                if (collected.name) {
+                    const argsStr = collected.arguments && collected.arguments.trim() ? collected.arguments : '{}';
+                    const toolTag = `<TOOL_CALL>{ "name": "${collected.name}", "arguments": ${argsStr} }</TOOL_CALL>`;
+                    fullContent = fullContent.trim() ? `${fullContent}\n${toolTag}` : toolTag;
+                }
+            }
+
             return fullContent.trim() || null;
         } else {
             const data: any = await response.json();
@@ -14122,7 +15284,7 @@ function detectToolsWithConfidence(userInput: string): ToolMatch[] {
                 } else if (key === 'modify_own_code') {
                     args = { target: 'add_feature', action: 'add', featureName: userInput };
                 }
-                
+
                 if (config.tool) {
                     matches.push({
                         tool: config.tool,
@@ -14167,7 +15329,25 @@ async function processHybridRequest(userInput: string): Promise<void> {
             saveHistory(chatHistory);
             return;
         }
-        
+
+        // Handle reminders deterministically too - LLMs are unreliable at "current time + N minutes" math.
+        const reminderResponse = await handleReminderCommand(userInput);
+        if (reminderResponse) {
+            console.log(`I.A.N: ${reminderResponse}`);
+            chatHistory.push({ role: 'assistant', content: reminderResponse });
+            saveHistory(chatHistory);
+            return;
+        }
+
+        // Mode switching / help are also deterministic - mode_selection has no live tool path at all.
+        const modeOrHelpResponse = await handleModeAndHelpCommand(userInput);
+        if (modeOrHelpResponse) {
+            console.log(`I.A.N:\n${modeOrHelpResponse}`);
+            chatHistory.push({ role: 'assistant', content: modeOrHelpResponse });
+            saveHistory(chatHistory);
+            return;
+        }
+
         if (config.debug) {
             console.log(chalk.cyan('🧠 Consulting LLM for decision...'));
         }
@@ -14526,6 +15706,7 @@ async function main() {
         adaptiveLearning = loadAdaptiveLearning();
         actionMemories = loadActionMemories();
         initializeDynamicLearning();
+        scheduleReminderTimers();
         
         // Load and initialize profile system
         const profiles = loadProfiles();
@@ -14580,7 +15761,12 @@ async function main() {
         
         process.stdout.write(chalk.blueBright('> '));  // Colored prompt like Claude Code
 
-        rl.on('line', async (line) => {
+        // Serializes input handling - readline fires 'line' events without waiting for the
+        // async handler, so back-to-back input (paste, fast typing, piped commands) would
+        // otherwise launch concurrent LLM streaming calls that interleave garbage on stdout.
+        let inputQueue: Promise<void> = Promise.resolve();
+
+        async function processLine(line: string, isPasteLine: boolean): Promise<void> {
             const userInput = line.trim();
             const config = loadConfig();
             
@@ -14623,8 +15809,11 @@ async function main() {
                 return;
             }
             
-            // PASTE DETECTION - detect when user is pasting vs typing
-            if (detectPaste(userInput)) {
+            // PASTE DETECTION - detect when user is pasting vs typing.
+            // Arrival is recorded eagerly in the rl.on('line') handler (see isPasteLine), since the
+            // timing this relies on would be wrong if measured only once this line reaches the front
+            // of the serialized processing queue.
+            if (isPasteLine) {
                 // We're in paste collection mode - don't process yet, wait for paste to complete
                 return;
             }
@@ -14638,6 +15827,35 @@ async function main() {
             await processHybridRequest(userInput);
             process.stdout.write(chalk.cyan('\n🤖 I.A.N > '));
             return;
+        }
+
+        rl.on('line', (line) => {
+            // detectPaste must run here, synchronously on arrival, not inside the queued processLine -
+            // its rapid-succession timing check would otherwise be measured against whenever this line
+            // reaches the front of the queue (after any slow LLM calls ahead of it), not when it arrived.
+            const trimmedLine = line.trim();
+            const isPasteLine = detectPaste(trimmedLine);
+
+            if (isPasteLine) {
+                return; // already accumulating into an ongoing paste - processPastedContent handles it
+            }
+
+            // detectPaste can only recognize a paste from its 2nd line onward (it compares against the
+            // previous line's arrival time), so the very first line always comes back false even when
+            // more rapid lines are about to follow. Queuing it immediately would fire off a spurious,
+            // resource-competing LLM call before the real paste is even recognized. Wait one threshold
+            // window to see if a follow-up line retroactively claims it before treating it as standalone.
+            setTimeout(() => {
+                if (pasteDetector.isCollecting) {
+                    return; // claimed by a paste that started with this line
+                }
+                if (pasteDetector.lines.length === 1 && pasteDetector.lines[0] === trimmedLine) {
+                    resetPasteDetector();
+                }
+                inputQueue = inputQueue.then(() => processLine(line, false)).catch((err: any) => {
+                    console.log(chalk.red(`❌ Unexpected error handling input: ${err.message}`));
+                });
+            }, pasteDetector.PASTE_THRESHOLD + 20);
         });
 
         rl.on('close', () => {
@@ -15049,10 +16267,20 @@ ${config.debug ? 'Detailed execution data will be shown.' : 'Only JARVIS respons
 /**
  * Remember a fact for the user
  */
+// Strips stray tool-call syntax (e.g. "<parameter=x>...</parameter>") that some local
+// models leak into plain string arguments when their native tool-call format doesn't
+// translate cleanly through the OpenAI-compatible API.
+function sanitizeLlmString(value: string): string {
+    return value.replace(/<\/?parameter[^>]*>/gi, '').trim();
+}
+
 async function executeRememberFact(args: any): Promise<string> {
-    const { topic, fact, category } = args;
+    let { topic, fact, category } = args;
     if (!topic || !fact) return "❌ Error: Topic and fact are required.";
-    
+
+    topic = sanitizeLlmString(topic);
+    fact = sanitizeLlmString(fact);
+
     addKnowledge(topic, fact, 'user_interaction', [category || 'general']);
     return `✅ **Memory Saved**: I'll remember that about '${topic}'.`;
 }
@@ -15313,19 +16541,20 @@ async function executeModifyOwnCode(args: any): Promise<string> {
 
 async function executeCreateFile(args: any): Promise<string> {
     try {
-        const { fileName = 'new_file.txt', content = '// New file created by JARVIS\n' } = args;
+        const { fileName = 'new_file.txt' } = args;
+        const content = args.content || generateFileContent(fileName);
         const filePath = path.join(process.cwd(), fileName);
-        
+
         if (fs.existsSync(filePath)) {
             return `❌ File ${fileName} already exists. Choose a different name.`;
         }
-        
+
         fs.writeFileSync(filePath, content, 'utf-8');
         return `✅ **File Created**: ${fileName}
 **Location**: ${filePath}
-**Content**: Basic template added
+**Content**: Smart template added
 **Status**: Ready for editing`;
-        
+
     } catch (error: any) {
         return `❌ Error creating file: ${error.message}`;
     }
@@ -15408,6 +16637,92 @@ async function executeDetectedTool(toolName: string, args: any): Promise<string>
             return await executeSyntaxChecker(args);
         case 'list_commands':
             return await executeListCommands(args);
+        case 'manage_reminders':
+            return await executeReminders(args);
+        case 'clipboard_management':
+            return await executeClipboardManagement(args);
+        case 'bulk_file_operations':
+            return await executeBulkFileOperations(args);
+        case 'get_weather':
+            return await executeGetWeather(args);
+        case 'get_stock':
+            return await executeGetStock(args);
+        case 'get_news':
+            return await executeGetNews(args);
+        case 'analyze_github':
+            return await executeAnalyzeGithub(args);
+        case 'search_stackoverflow':
+            return await executeSearchStackoverflow(args);
+        case 'save_project_context':
+            return await executeSaveProjectContext(args);
+        case 'show_project_history':
+            return await executeShowProjectHistory(args);
+        case 'project_scaffold':
+            return await executeProjectScaffold(args);
+        case 'list_files':
+            return await executeListFiles(args);
+        case 'search_in_files':
+            return await executeSearchInFiles(args);
+        case 'file_explorer':
+            return await executeFileExplorer(args);
+        case 'create_diagram':
+            return await executeCreateDiagram(args);
+        case 'feedback_collection':
+            return await executeFeedbackCollection(args);
+        case 'adapt_preferences':
+            return await executeAdaptPreferences(args);
+        case 'smart_suggestions':
+            return await executeSmartSuggestions(args);
+        case 'learn_preferences':
+            return await executeLearnPreferences(args);
+        case 'web_fetch':
+            return await executeWebFetch(args);
+        case 'todo_write':
+            return await executeTodoWrite(args);
+        case 'search_knowledge':
+            return await executeSearchKnowledge(args);
+        case 'take_screenshot':
+            return await executeScreenshot();
+        case 'analyze_screenshot':
+            return await executeAnalyzeScreenshot();
+        case 'manage_windows_services':
+            return await executeManageWindowsServices(args);
+        case 'manage_processes':
+            return await executeSmartProcessManager(args);
+        case 'intelligent_code_assistant':
+            return await executeIntelligentCodeAssistant(args);
+        case 'registry_operations':
+            return await executeRegistryOperations(args);
+        case 'environment_management':
+            return await executeEnvironmentManagement(args);
+        case 'advanced_file_search':
+            return await executeAdvancedFileSearch(args);
+        case 'file_permissions':
+            return await executeFilePermissions(args);
+        case 'drive_management':
+            return await executeDriveManagement(args);
+        case 'hotkey_management':
+            return await executeHotkeyManagement(args);
+        case 'smart_project_context':
+            return await executeSmartProjectContext(args);
+        case 'package_manager':
+            return await executePackageManager(args);
+        case 'contextual_error_analysis':
+            return await executeContextualErrorAnalysis(args);
+        case 'dev_workflow_integration':
+            return await executeDevWorkflowIntegration(args);
+        case 'analyze_errors':
+            return await executeAnalyzeErrors(args);
+        case 'analyze_code_deep':
+            return await executeAnalyzeCode(args);
+        case 'analyze_project':
+            return await executeAnalyzeProject(args);
+        case 'generate_code':
+            return await executeGenerateCode(args);
+        case 'fix_file':
+            return await executeFixFile(args);
+        case 'test_automation':
+            return await executeTestAutomation(args);
         default:
             return `Tool '${toolName}' not implemented yet.`;
     }

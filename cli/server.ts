@@ -365,7 +365,8 @@ function toSendKeysCombo(combo: string): string {
 const APP_PROCESS_NAMES: Record<string, string> = {
     'calculator': 'CalculatorApp', 'notepad': 'notepad', 'chrome': 'chrome',
     'firefox': 'firefox', 'edge': 'msedge', 'spotify': 'Spotify',
-    'discord': 'Discord', 'vscode': 'Code', 'code': 'Code', 'hwinfo': 'HWiNFO64'
+    'discord': 'Discord', 'vscode': 'Code', 'code': 'Code', 'hwinfo': 'HWiNFO64',
+    'stremio': 'stremio-shell-ng'
 };
 
 async function getOpenWindows(): Promise<IOpenWindow[]> {
@@ -433,6 +434,20 @@ async function performMouseClick(x: number, y: number): Promise<void> {
     // silently corrupts. Passed as one argv element via execFile, none of that
     // quoting needs escaping for a shell at all — PowerShell parses it directly.
     const script = `${DPI_AWARE_PS_PREFIX}[Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${x}, ${y}); Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(int dwFlags, int dx, int dy, int cButtons, int dwExtraInfo);' -Name "Win32MouseEvent" -Namespace "Win32" -PassThru; [Win32.Win32MouseEvent]::mouse_event(0x0002, 0, 0, 0, 0); Start-Sleep -Milliseconds 50; [Win32.Win32MouseEvent]::mouse_event(0x0004, 0, 0, 0, 0);`;
+    await execFilePromise('powershell', ['-NoProfile', '-Command', script], { windowsHide: true });
+}
+
+// Mouse wheel scroll, reusing performMouseClick's DPI-aware cursor-positioning approach.
+// Scrolling follows whatever's under the CURSOR, not keyboard focus, so this always moves the
+// cursor to (x, y) first — critical for scrolling a nested scrollable panel (like a sources
+// list inside a larger page) rather than whatever the outer page happens to do on wheel input.
+// 0x0800 = MOUSEEVENTF_WHEEL; wheel delta is a multiple of 120 (WHEEL_DELTA), positive = up.
+async function performMouseScroll(x: number, y: number, direction: 'up' | 'down', amount: number): Promise<void> {
+    const wheelDelta = direction === 'down' ? -120 : 120;
+    const notches = Array(Math.max(1, Math.min(amount, 20)))
+        .fill(`[Win32.Win32MouseEvent]::mouse_event(0x0800, 0, 0, ${wheelDelta}, 0); Start-Sleep -Milliseconds 30;`)
+        .join(' ');
+    const script = `${DPI_AWARE_PS_PREFIX}[Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${x}, ${y}); Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(int dwFlags, int dx, int dy, int cButtons, int dwExtraInfo);' -Name "Win32MouseEvent" -Namespace "Win32" -PassThru; ${notches}`;
     await execFilePromise('powershell', ['-NoProfile', '-Command', script], { windowsHide: true });
 }
 
@@ -777,6 +792,51 @@ function saveAppPath(app: string, path: string) {
     fs.writeFileSync(APP_PATHS_FILE, JSON.stringify(paths, null, 2));
 }
 
+// Fuzzy-matches a running process by name (catches an app that's already open under a process
+// name we don't have a hardcoded mapping for, e.g. "stremio" -> stremio-shell-ng.exe). Only
+// alphanumeric characters survive into the PowerShell -match regex, so this is injection-safe
+// regardless of what the user/model passed as the app name.
+async function findRunningProcessFuzzy(appName: string): Promise<{ processName: string; path: string } | null> {
+    const needle = appName.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!needle) return null;
+    try {
+        const { stdout } = await execPromise(
+            `powershell -NoProfile -Command "Get-Process | Where-Object { $_.ProcessName.ToLower() -match '${needle}' -and $_.Path } | Select-Object -First 1 ProcessName, Path | ConvertTo-Json -Compress"`,
+            { timeout: 10000 }
+        );
+        const match = safeJsonParse(stdout.trim());
+        if (match?.ProcessName && match?.Path) {
+            return { processName: match.ProcessName, path: match.Path };
+        }
+    } catch { /* no matching process running - not an error */ }
+    return null;
+}
+
+// Finds an installed-but-not-currently-running app by fuzzy name match: Start Menu shortcuts
+// first (fast, and resolves to the *intended* launch target rather than a random exe in the
+// install folder), then a bounded scan of common per-user/system install directories. Same
+// injection-safe sanitized-needle approach as findRunningProcessFuzzy.
+async function findInstalledAppPath(appName: string): Promise<string | null> {
+    const needle = appName.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!needle) return null;
+
+    try {
+        const shortcutCmd = `powershell -NoProfile -Command "$shell = New-Object -ComObject WScript.Shell; $roots = @(\\"$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\\", \\"$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\"); $match = Get-ChildItem -Path $roots -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.BaseName.ToLower() -match '${needle}' } | Select-Object -First 1; if ($match) { $shell.CreateShortcut($match.FullName).TargetPath }"`;
+        const { stdout: shortcutTarget } = await execPromise(shortcutCmd, { timeout: 15000 });
+        const targetPath = shortcutTarget.trim();
+        if (targetPath && fs.existsSync(targetPath)) return targetPath;
+    } catch { /* fall through to directory scan */ }
+
+    try {
+        const scanCmd = `powershell -NoProfile -Command "$roots = @(\\"$env:LOCALAPPDATA\\Programs\\", $env:ProgramFiles, \\"\${env:ProgramFiles(x86)}\\"); Get-ChildItem -Path $roots -Filter '*.exe' -Recurse -Depth 3 -ErrorAction SilentlyContinue | Where-Object { $_.BaseName.ToLower() -match '${needle}' } | Select-Object -First 1 -ExpandProperty FullName"`;
+        const { stdout: scanned } = await execPromise(scanCmd, { timeout: 25000 });
+        const foundPath = scanned.trim();
+        if (foundPath && fs.existsSync(foundPath)) return foundPath;
+    } catch { /* genuinely not found */ }
+
+    return null;
+}
+
 async function enterAppDiscoveryMode(app: string): Promise<string> {
     const baseline = await getRunningProcessIds();
     discoveryState = { 
@@ -827,12 +887,12 @@ function getToolDefinitions() {
             type: "function",
             function: {
                 name: "manage_applications",
-                description: "Launch, install, or close specific Windows applications and browsers (e.g. 'chrome', 'firefox', 'edge', 'brave', 'spotify', 'discord', 'notepad', 'vscode', 'calculator')",
+                description: "Launch, install, or close a Windows application or browser installed on this PC — not limited to the examples below. It works for ANY installed app by name (e.g. 'chrome', 'firefox', 'edge', 'brave', 'spotify', 'discord', 'notepad', 'vscode', 'calculator', or any other app/game already on the system, like 'stremio', 'steam', 'obs'): it checks a remembered path, then PATH, then actively searches for it. Use this — not web_search/open_url — whenever the user says 'open/launch/start the X app' or 'close X', even if you don't recognize the app name; only fall back to web_search if this comes back saying it couldn't find the app.",
                 parameters: {
                     type: "object",
                     properties: {
                         action: { type: "string", enum: ["launch", "close", "install"] },
-                        app: { type: "string", description: "Specific app or browser name (e.g. 'chrome', 'firefox', 'edge', 'brave', 'spotify', 'discord', 'notepad', 'vscode', 'calculator', 'browser')" },
+                        app: { type: "string", description: "The app or browser name exactly as the user said it (e.g. 'chrome', 'firefox', 'edge', 'brave', 'spotify', 'discord', 'notepad', 'vscode', 'calculator', 'browser', or any other installed app name)" },
                         url: { type: "string", description: "URL to open if launching a browser" }
                     },
                     required: ["action", "app"]
@@ -1252,6 +1312,23 @@ function getToolDefinitions() {
                     required: ["keys"]
                 }
             }
+        },
+        {
+            type: "function",
+            function: {
+                name: "scroll",
+                description: "Scroll up or down. Use this for ANY 'scroll down'/'scroll up'/'scroll down to X' request — mouse-wheel scrolling follows the CURSOR POSITION, not keyboard focus, so pass 'x'/'y' pointing inside the specific scrollable panel you want to move (e.g. a nested sources list inside a larger page) whenever the page has more than one scrollable area; omit them only to scroll at wherever the cursor already is. After scrolling, call capture_screen to see what's now visible before deciding the next step — do NOT assume the target became visible.",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        direction: { type: "string", enum: ["up", "down"] },
+                        amount: { type: "number", description: "Roughly how many wheel notches to scroll (default 3). Use a larger number, e.g. 10-15, for 'scroll down until you see X' when X could be far down the page." },
+                        x: { type: "number", description: "Screen X to position the cursor at before scrolling, from a screenshot or inspect_ui_elements" },
+                        y: { type: "number", description: "Screen Y to position the cursor at before scrolling, from a screenshot or inspect_ui_elements" }
+                    },
+                    required: ["direction"]
+                }
+            }
         }
     ];
 }
@@ -1312,7 +1389,11 @@ async function executeManageApplications(args: any): Promise<string> {
         // what previously fell through to a launch attempt that could fail and
         // trigger Discovery Mode for an app that was never actually missing.
         if (!url) {
-            const expectedProcess = APP_PROCESS_NAMES[appKey];
+            // Known apps get an exact process-name check; anything else gets a fuzzy live-process
+            // search instead of skipping the "already open" check entirely just because it isn't
+            // in the hardcoded map (that used to mean an unlisted-but-running app got a pointless
+            // second instance launched instead of being focused).
+            const expectedProcess = APP_PROCESS_NAMES[appKey] || (await findRunningProcessFuzzy(appKey))?.processName;
             if (expectedProcess) {
                 const windows = await getOpenWindows();
                 const alreadyOpen = windows.find(w => w.process.toLowerCase() === expectedProcess.toLowerCase());
@@ -1344,11 +1425,21 @@ async function executeManageApplications(args: any): Promise<string> {
                 return `Launched ${app}, Sir.`;
             }
             try {
-                await execPromise(`where ${executable}`); 
+                await execPromise(`where ${executable}`);
                 await execPromise(`powershell -Command "Start-Process '${executable}'"`);
                 saveAppPath(app, executable);
                 return `Launched ${app}, Sir.`;
             } catch (e) {}
+
+            // Not on PATH either - actively search for it (Start Menu shortcuts, then common
+            // install directories) before giving up to the slow "please open it manually" flow.
+            const discoveredPath = await findInstalledAppPath(appKey);
+            if (discoveredPath) {
+                await execPromise(`powershell -Command "Start-Process '${discoveredPath}'"`);
+                saveAppPath(app, discoveredPath);
+                return `Found and launched ${app}, Sir.`;
+            }
+
             return await enterAppDiscoveryMode(app);
         } catch (e) {
             return await enterAppDiscoveryMode(app);
@@ -1379,7 +1470,8 @@ async function executeManageApplications(args: any): Promise<string> {
             'notepad': ['notepad'],
             'calculator': ['CalculatorApp', 'calc', 'Calculator'],
             'calc': ['CalculatorApp', 'calc', 'Calculator'],
-            'hwinfo': ['HWiNFO64', 'HWiNFO32']
+            'hwinfo': ['HWiNFO64', 'HWiNFO32'],
+            'stremio': ['stremio-shell-ng', 'stremio-runtime']
         };
 
         const targetProcesses = closeMappings[appKey] || [appKey.replace(/\.exe$/i, '')];
@@ -3819,10 +3911,12 @@ function buildSystemPromptWithMemory(config: IConfig, currentInput?: string): st
   * DO NOT call 'capture_screen' or 'read_web_page' when an image is already attached. Answer directly using your visual eyes!
 - When the user asks to search the web, search Google, or open a search (e.g. "search for ai models"), call 'web_search' with the search query.
 - When the user says "open 3", "open first url link", "open result 2", call 'open_url' with that search result URL.
+- 🚀 "OPEN/LAUNCH/START THE X APP": Call 'manage_applications' directly with action="launch" and app="X" — do NOT call 'web_search' or 'open_url' first, even if X is an app name you don't recognize. 'manage_applications' handles arbitrary installed apps itself (remembered path → PATH → active discovery), so an unfamiliar name is not a reason to treat it as a web search instead. Only fall back to searching the web for X if 'manage_applications' itself reports it couldn't find/launch the app.
 - When the user explicitly asks to read or look at their screen AND no visual image is currently attached to your message, call 'capture_screen'.
 - When the user asks to fetch a specific web URL (http://...), call 'read_web_page'.
 - 🖱️ CLICKING SOMETHING: For ANY "click X" request, call 'click_element' with a plain description (e.g. description="search bar", window="left" for "click the search bar on the left browser"). It resolves the window and finds the element internally in ONE call — do NOT manually chain list_windows + inspect_ui_elements + ui_click yourself for this; that manual chain is exactly what used to loop forever re-calling list_windows without ever clicking anything. Only drop to 'inspect_ui_elements'/'ui_click' by hand if click_element's result explicitly says it found no match and to fall back — in that case it already retried once and checked for a cold accessibility tree, so at that point call 'capture_screen' and estimate pixel coordinates, or ask the user, rather than repeating list_windows/inspect_ui_elements again.
 - 🖥️ FULL DESKTOP AWARENESS (for non-click requests): Call 'list_windows' when the user asks what they have open, or mentions the taskbar/start menu/system tray — it includes the taskbar itself (title "Taskbar") as a real inspectable window, plus minimized apps (marked minimized:true, with no usable coordinates until restored). You do NOT need it before click_element — that tool already resolves "the left browser" style hints itself.
+- 🖱️⬇️ SCROLLING: For ANY "scroll down"/"scroll up"/"scroll down to X" request, call 'scroll' directly with a direction — this is a real tool, not something to simulate with clicks or hotkeys. When the page has more than one scrollable area (e.g. a nested list inside a larger page), pass 'x'/'y' from the current screenshot pointing inside the specific panel you want to move, since scrolling follows the cursor position, not whatever's focused. After scrolling, call 'capture_screen' to confirm what's now visible before clicking anything — don't assume the target scrolled into view.
 - 🔀 SWITCHING/RESTORING WINDOWS & TABS:
   * "Open/switch to/bring back the X window" when it's already open (even minimized) → call 'focus_window' with its app name or title, NOT manage_applications — manage_applications relaunching something already running either does nothing useful or starts a pointless second copy.
   * "Switch tabs [on X]", "next/previous tab", "close this tab", "new tab" → FIRST call 'focus_window' if the user identified a specific window (e.g. "the left browser"), THEN call 'send_hotkey' (e.g. 'ctrl+tab', 'ctrl+shift+tab', 'ctrl+w', 'ctrl+t') — send_hotkey always goes to whatever currently has focus, so skipping the focus_window step sends it to the wrong window.
@@ -4127,6 +4221,18 @@ async function handleToolCalls(message: any, userInput: string, config: IConfig,
             await execPromise(`powershell -Command "$obj = New-Object -ComObject WScript.Shell; $obj.SendKeys('${sendKeysCombo.replace(/'/g, "''")}')"`);
             result = `Sent ${toolArgs.keys} to the focused window.`;
         }
+    } else if (tool.name === 'scroll') {
+        const direction: 'up' | 'down' = toolArgs.direction === 'up' ? 'up' : 'down';
+        const amount = typeof toolArgs.amount === 'number' && toolArgs.amount > 0 ? toolArgs.amount : 3;
+        let scrollX = typeof toolArgs.x === 'number' ? toolArgs.x : undefined;
+        let scrollY = typeof toolArgs.y === 'number' ? toolArgs.y : undefined;
+        if (scrollX === undefined || scrollY === undefined) {
+            const current = await getCursorPosition();
+            scrollX = scrollX ?? current.x;
+            scrollY = scrollY ?? current.y;
+        }
+        await performMouseScroll(scrollX, scrollY, direction, amount);
+        result = `Scrolled ${direction} (${amount} notches) at (${scrollX}, ${scrollY}).`;
     } else if (tool.name === 'set_volume') {
         const script = `$obj = New-Object -ComObject WScript.Shell; for($i=0; $i -lt 50; $i++) { $obj.SendKeys([char]174) }; for($i=0; $i -lt ${Math.floor(toolArgs.level / 2)}; $i++) { $obj.SendKeys([char]175) }`;
         await execPromise(`powershell -Command "${script}"`);
