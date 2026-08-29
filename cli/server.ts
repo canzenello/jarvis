@@ -801,7 +801,7 @@ async function findRunningProcessFuzzy(appName: string): Promise<{ processName: 
     if (!needle) return null;
     try {
         const { stdout } = await execPromise(
-            `powershell -NoProfile -Command "Get-Process | Where-Object { $_.ProcessName.ToLower() -match '${needle}' -and $_.Path } | Select-Object -First 1 ProcessName, Path | ConvertTo-Json -Compress"`,
+            `powershell -NoProfile -Command "Get-Process | Where-Object { ($_.ProcessName -replace '[^a-zA-Z0-9]','').ToLower() -match '${needle}' -and $_.Path } | Select-Object -First 1 ProcessName, Path | ConvertTo-Json -Compress"`,
             { timeout: 10000 }
         );
         const match = safeJsonParse(stdout.trim());
@@ -821,14 +821,14 @@ async function findInstalledAppPath(appName: string): Promise<string | null> {
     if (!needle) return null;
 
     try {
-        const shortcutCmd = `powershell -NoProfile -Command "$shell = New-Object -ComObject WScript.Shell; $roots = @(\\"$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\\", \\"$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\"); $match = Get-ChildItem -Path $roots -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.BaseName.ToLower() -match '${needle}' } | Select-Object -First 1; if ($match) { $shell.CreateShortcut($match.FullName).TargetPath }"`;
+        const shortcutCmd = `powershell -NoProfile -Command "$shell = New-Object -ComObject WScript.Shell; $roots = @(\\"$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\\", \\"$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\"); $match = Get-ChildItem -Path $roots -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue | Where-Object { ($_.BaseName -replace '[^a-zA-Z0-9]','').ToLower() -match '${needle}' } | Select-Object -First 1; if ($match) { $shell.CreateShortcut($match.FullName).TargetPath }"`;
         const { stdout: shortcutTarget } = await execPromise(shortcutCmd, { timeout: 15000 });
         const targetPath = shortcutTarget.trim();
         if (targetPath && fs.existsSync(targetPath)) return targetPath;
     } catch { /* fall through to directory scan */ }
 
     try {
-        const scanCmd = `powershell -NoProfile -Command "$roots = @(\\"$env:LOCALAPPDATA\\Programs\\", $env:ProgramFiles, \\"\${env:ProgramFiles(x86)}\\"); Get-ChildItem -Path $roots -Filter '*.exe' -Recurse -Depth 3 -ErrorAction SilentlyContinue | Where-Object { $_.BaseName.ToLower() -match '${needle}' } | Select-Object -First 1 -ExpandProperty FullName"`;
+        const scanCmd = `powershell -NoProfile -Command "$roots = @(\\"$env:LOCALAPPDATA\\Programs\\", $env:ProgramFiles, \\"\${env:ProgramFiles(x86)}\\"); Get-ChildItem -Path $roots -Filter '*.exe' -Recurse -Depth 3 -ErrorAction SilentlyContinue | Where-Object { ($_.BaseName -replace '[^a-zA-Z0-9]','').ToLower() -match '${needle}' } | Select-Object -First 1 -ExpandProperty FullName"`;
         const { stdout: scanned } = await execPromise(scanCmd, { timeout: 25000 });
         const foundPath = scanned.trim();
         if (foundPath && fs.existsSync(foundPath)) return foundPath;
