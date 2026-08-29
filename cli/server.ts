@@ -835,6 +835,45 @@ function loadAppPaths(): Record<string, string> {
     return {};
 }
 
+// Classic edit distance — used only to catch a near-miss spelling of an app name
+// that's already been correctly learned (e.g. "streamio" vs "stremio", a real
+// mis-transcription observed live). Inputs here are always short app-name-sized
+// strings, so the O(n*m) table is negligible.
+function levenshteinDistance(a: string, b: string): number {
+    const dp: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+    for (let j = 0; j <= b.length; j++) dp[0][j] = j;
+    for (let i = 1; i <= a.length; i++) {
+        for (let j = 1; j <= b.length; j++) {
+            dp[i][j] = a[i - 1] === b[j - 1]
+                ? dp[i - 1][j - 1]
+                : 1 + Math.min(dp[i - 1][j - 1], dp[i - 1][j], dp[i][j - 1]);
+        }
+    }
+    return dp[a.length][b.length];
+}
+
+// A one-off mis-transcription of an app name (voice input or the model's own
+// spelling) used to silently create a brand-new, empty dictionary slot instead of
+// reusing an already-correct entry — observed live: "Stremio" got heard/typed as
+// "streamio", which had no saved path, so it went through Discovery Mode again and
+// ended up saving an unrelated process's path under the new misspelled key while a
+// perfectly correct "stremio" entry sat right next to it unused. Before treating a
+// name as never-seen-before, check whether it's a near-miss of an app that's
+// ALREADY been correctly learned, and reuse that one instead.
+function findSimilarSavedAppKey(appKey: string, appPaths: Record<string, string>): string | null {
+    if (appPaths[appKey]) return null; // exact match already handled by the caller
+    let best: string | null = null;
+    let bestDist = Infinity;
+    for (const known of Object.keys(appPaths)) {
+        const dist = levenshteinDistance(appKey, known);
+        // Scaled to the shorter name so "vs"-style 2-letter keys aren't matched by
+        // anything, while longer names ("streamio"/"stremio") tolerate 1-2 edits.
+        const threshold = Math.max(1, Math.floor(Math.min(appKey.length, known.length) * 0.25));
+        if (dist > 0 && dist <= threshold && dist < bestDist) { best = known; bestDist = dist; }
+    }
+    return best;
+}
+
 function saveAppPath(app: string, path: string) {
     const paths = loadAppPaths();
     paths[app.toLowerCase()] = path;
@@ -1461,10 +1500,12 @@ async function executeManageApplications(args: any): Promise<string> {
                 await openInBrowser(targetUrl);
                 return `Launched ${app} to ${targetUrl}`;
             }
-            if (appPaths[appKey]) {
-                const p = appPaths[appKey];
+            const similarKey = findSimilarSavedAppKey(appKey, appPaths);
+            if (appPaths[appKey] || similarKey) {
+                const p = appPaths[appKey] || appPaths[similarKey!];
                 if (p.endsWith(':')) await execPromise(`start ${p}`);
                 else await execPromise(`powershell -Command "Start-Process '${p}'"`);
+                if (similarKey && !appPaths[appKey]) saveAppPath(app, p); // learn this spelling too, so it's an exact hit next time
                 return `Launched ${app} from memory, Sir.`;
             }
             const uris: any = { 'spotify': 'spotify:', 'discord': 'discord:' };

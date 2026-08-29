@@ -265,22 +265,35 @@
                 
                 if (state.discoveryActive) {
                     discoveryPanel.style.display = 'block';
-                    
-                    // Only update if candidates changed
-                    if (state.candidates.length !== knownCandidates.length) {
-                        knownCandidates = state.candidates;
-                        candidatesList.innerHTML = '';
-                        state.candidates.forEach(c => {
-                            const btn = document.createElement('button');
-                            btn.className = 'candidate-btn';
-                            btn.innerHTML = `<strong>${c.name}</strong><br>${c.path}`;
-                            btn.onclick = () => confirmLearn(c.path);
-                            candidatesList.appendChild(btn);
-                        });
-                    }
+
+                    // Append-only: a candidate already rendered is NEVER touched again.
+                    // The old code wiped candidatesList.innerHTML and rebuilt EVERY
+                    // button from scratch whenever the candidate count changed — if
+                    // that rebuild landed in the same instant as a real mouse click
+                    // (a new candidate can appear on any 1.5s poll, with no
+                    // coordination with what the user is doing), the button under the
+                    // cursor got destroyed and replaced out from under the click,
+                    // which is exactly the failure reported live: clicking the 2nd
+                    // ("Stremio") candidate ended up saving the path of the 1st
+                    // ("Electron", an unrelated process that happened to launch around
+                    // the same time). Diffing by path and only adding NEW buttons
+                    // means an already-rendered button is a stable DOM node for as
+                    // long as it's on screen — nothing can ever swap its click handler
+                    // out from under an in-flight click.
+                    const knownPaths = new Set(knownCandidates.map(c => c.path));
+                    state.candidates.forEach(c => {
+                        if (knownPaths.has(c.path)) return;
+                        knownCandidates.push(c);
+                        const btn = document.createElement('button');
+                        btn.className = 'candidate-btn';
+                        btn.innerHTML = `<strong>${c.name}</strong><br>${c.path}`;
+                        btn.onclick = () => confirmLearn(c.path);
+                        candidatesList.appendChild(btn);
+                    });
                 } else {
                     discoveryPanel.style.display = 'none';
                     knownCandidates = [];
+                    candidatesList.innerHTML = ''; // clear stale buttons so the next session starts empty
                 }
             } catch (e) {}
         }, 1500);
