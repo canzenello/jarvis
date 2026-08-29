@@ -129,6 +129,15 @@ let lastPlayedPlaylist: {
     timestamp: number;
 } | null = null;
 let lastUIClickAttempt: { name: string; x: number; y: number; timestamp: number } | null = null;
+// Tracks the app the user most recently launched or switched to, so a bare
+// follow-up like "search for X" (with no other app/website named) can be routed
+// INTO that app instead of defaulting to a web search — observed live: right
+// after "Launched streamio from memory, Sir.", the user said "Search for
+// inception" and the model called web_search anyway, even though the chat
+// history plainly showed Stremio had just been opened. Relying on the model to
+// infer that connection from conversation history alone wasn't reliable enough;
+// this makes it an explicit, current fact in the prompt instead.
+let lastFocusedApp: { name: string; timestamp: number } | null = null;
 const BASE_DIR = __dirname.endsWith('dist') ? path.join(__dirname, '..') : __dirname;
 const ACTION_MEMORY_FILE = path.join(BASE_DIR, 'jarvis_action_memory.json');
 const SKILLS_FILE = path.join(BASE_DIR, 'jarvis_skills.json');
@@ -1464,6 +1473,11 @@ async function executeManageApplications(args: any): Promise<string> {
     }
 
     if (action === 'launch') {
+        // Recorded up front, on intent rather than confirmed success — even if the
+        // specific launch path fails through to Discovery Mode, the user's NEXT
+        // message is still about this app, not a random unrelated one. See
+        // lastFocusedApp's declaration for why this exists.
+        lastFocusedApp = { name: app, timestamp: Date.now() };
         const appMappings: any = {
             'calculator': 'calc.exe', 'notepad': 'notepad.exe', 'chrome': 'chrome.exe',
             'firefox': 'firefox.exe', 'edge': 'msedge.exe', 'spotify': 'spotify.exe',
@@ -3938,10 +3952,11 @@ function getPrivateSystemPrompt(systemPrompt: string): string {
         .trim();
 }
 
-function buildSystemPromptWithMemory(config: IConfig, currentInput?: string): string {
+async function buildSystemPromptWithMemory(config: IConfig, currentInput?: string): Promise<string> {
     let base = getPrivateSystemPrompt(config.system_prompt);
 
     const queryWords = (currentInput || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').split(/\s+/).filter(w => w.length > 2);
+    const openWindows = await getOpenWindows();
 
     // 1. User Profile
     const profile = loadUserProfile();
@@ -3999,7 +4014,7 @@ function buildSystemPromptWithMemory(config: IConfig, currentInput?: string): st
   * IF WATCHING A MOVIE, VIDEO, OR GAME: Describe what is happening in the scene, identify characters, explain the action/emotions, and narrate the visual story.
   * IF VIEWING A BROWSER, ARTICLE, CODE, OR DOCUMENT: Read the visible text, headlines, paragraphs, and main points out loud clearly and thoroughly for the user.
   * DO NOT call 'capture_screen' or 'read_web_page' when an image is already attached. Answer directly using your visual eyes!
-- When the user asks to search the web, search Google, or open a search (e.g. "search for ai models"), call 'web_search' with the search query.
+- When the user asks to search the web, search Google, or open a search (e.g. "search for ai models"), call 'web_search' with the search query — UNLESS the ### RECENTLY OPENED APP section below names an app and the user's request doesn't itself name a different destination (no "on google", "on the web", a URL, etc.); in that case search INSIDE that app instead (click_element its search field, ui_type the query, then press enter) — they just opened it, that's almost always where the search belongs, not a browser.
 - When the user says "open 3", "open first url link", "open result 2", call 'open_url' with that search result URL.
 - 🚀 "OPEN/LAUNCH/START THE X APP": Call 'manage_applications' directly with action="launch" and app="X" — do NOT call 'web_search' or 'open_url' first, even if X is an app name you don't recognize. 'manage_applications' handles arbitrary installed apps itself (remembered path → PATH → active discovery), so an unfamiliar name is not a reason to treat it as a web search instead. Only fall back to searching the web for X if 'manage_applications' itself reports it couldn't find/launch the app.
 - When the user explicitly asks to read or look at their screen AND no visual image is currently attached to your message, call 'capture_screen'.
@@ -4025,8 +4040,28 @@ function buildSystemPromptWithMemory(config: IConfig, currentInput?: string): st
         base += `\n\n### 🔍 LAST SEARCH RESULTS (for "open N" commands):\n${resultsList}`;
     }
 
+    // Expires after a few minutes so an app opened long ago doesn't keep hijacking
+    // unrelated later searches — this is meant for the very next message or two.
+    if (lastFocusedApp && (Date.now() - lastFocusedApp.timestamp < 5 * 60 * 1000) &&
+        openWindows.some((w) => !w.minimized && w.title.toLowerCase().includes(lastFocusedApp!.name.toLowerCase()))) {
+        base += `\n\n### 📱 RECENTLY OPENED APP: "${lastFocusedApp.name}"\nSee the web-search rule above — a bare "search for X" belongs inside this app unless the user names somewhere else.`;
+    }
+
+    // Only surface elements for an app that's ACTUALLY open right now (or ones with
+    // no window at all, e.g. Spotify's remembered position). Showing every element
+    // ever learned — including one-off, content-specific ones from a past session
+    // ("inception 4k 3.77gb stream", "torrentio_row_click") — actively misled the
+    // model on later, unrelated requests: observed live, it read "inception 4k
+    // 3.77gb stream" in this list while just being asked to "search for inception"
+    // and reasoned its way into irrelevant assumptions about what the user wanted,
+    // instead of just answering the request in front of it.
     const knownElements = loadUIElements();
-    const knownElementNames = Object.keys(knownElements);
+    const knownElementNames = Object.keys(knownElements).filter((n) => {
+        const w = knownElements[n].windowTitle;
+        if (!w) return true;
+        const needle = w.toLowerCase();
+        return openWindows.some((ow) => !ow.minimized && (ow.title.toLowerCase().includes(needle) || needle.includes(ow.title.toLowerCase())));
+    });
     if (knownElementNames.length > 0) {
         const elementList = knownElementNames.map(n => `- "${n}"`).join('\n');
         base += `\n\n### 🎯 KNOWN UI ELEMENTS (call ui_click with this EXACT name to use the precise taught position instead of guessing pixels):\n${elementList}`;
@@ -4311,6 +4346,9 @@ async function handleToolCalls(message: any, userInput: string, config: IConfig,
         const appArg = typeof toolArgs.app === 'string' ? toolArgs.app.trim().toLowerCase() : '';
         const processArg = APP_PROCESS_NAMES[appArg] || appArg;
         const focusResult = await focusWindow(windowTitleArg || undefined, processArg || undefined);
+        if (focusResult.focused) {
+            lastFocusedApp = { name: focusResult.title || windowTitleArg || appArg, timestamp: Date.now() };
+        }
         result = focusResult.focused
             ? `Brought "${focusResult.title || windowTitleArg || appArg}" to the front.`
             : `Couldn't find a window matching ${windowTitleArg ? `"${windowTitleArg}"` : `"${appArg}"`} — it may not be open. Call list_windows to see what's actually open.`;
@@ -4412,8 +4450,8 @@ async function handleToolCalls(message: any, userInput: string, config: IConfig,
     // rambling, so give this specific call enough headroom to still land on real
     // content after its reasoning instead of running out of budget mid-thought.
     const synthesisSystemPrompt = isDeepChain
-        ? buildSystemPromptWithMemory(config) + '\n\nIMPORTANT: You have reached the maximum step limit. DO NOT call any more tools, and do not keep deliberating about what else to do — there is no more "what else". Immediately write ONE short sentence telling the user what was accomplished.'
-        : buildSystemPromptWithMemory(config);
+        ? await buildSystemPromptWithMemory(config) + '\n\nIMPORTANT: You have reached the maximum step limit. DO NOT call any more tools, and do not keep deliberating about what else to do — there is no more "what else". Immediately write ONE short sentence telling the user what was accomplished.'
+        : await buildSystemPromptWithMemory(config);
 
     const synthesisHistory = result.length > 2000 ? chatHistory.slice(-2) : chatHistory;
 
@@ -4994,7 +5032,7 @@ app.post('/api/chat', async (req, res) => {
             return;
         }
 
-        const toolAwarePrompt = buildSystemPromptWithMemory(config, userInput);
+        const toolAwarePrompt = await buildSystemPromptWithMemory(config, userInput);
         const userMessagePayload = await buildUserMessagePayload(userInput);
 
         // Explicit "look at my screen" style requests already get a fresh screenshot
