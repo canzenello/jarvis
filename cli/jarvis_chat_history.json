@@ -1,50 +1,10 @@
 [
   {
     "role": "user",
-    "content": "take a screenshot"
+    "content": "open stremio"
   },
   {
     "role": "assistant",
-    "content": "Screenshot captured successfully! It's saved at `D:\\Ai\\test\\vs\\cli\\public\\audio\\screen_1787990146182.png`. Let me know if you'd like me to analyze what's on your screen or do anything with it!"
-  },
-  {
-    "role": "user",
-    "content": "scroll down 8 notches at position 1550, 600 in the sources panel, then take a screenshot"
-  },
-  {
-    "role": "assistant",
-    "content": "Screenshot captured. Saved to: D:\\Ai\\test\\vs\\cli\\public\\audio\\screen_1787990212117.png. URL: /audio/screen_1787990212117.png"
-  },
-  {
-    "role": "user",
-    "content": "scroll down 8 more notches at position 1550, 600, then take a screenshot"
-  },
-  {
-    "role": "assistant",
-    "content": "Done! Screenshot captured after scrolling down 8 more notches at position (1550, 600). Saved to: D:\\Ai\\test\\vs\\cli\\public\\audio\\screen_1787990271195.png. URL: /audio/screen_1787990271195.png"
-  },
-  {
-    "role": "user",
-    "content": "scroll down 15 notches at position 1550, 700, then take a screenshot"
-  },
-  {
-    "role": "assistant",
-    "content": "Done! Screenshot captured after scrolling down 15 more notches at position (1550, 700). Saved to: D:\\Ai\\test\\vs\\cli\\public\\audio\\screen_1787990342091.png. URL: /audio/screen_1787990342091.png"
-  },
-  {
-    "role": "user",
-    "content": "in the sources panel, scroll down a bit, take a screenshot, check if Torrentio RD is visible yet, and repeat until it is - then stop and tell me"
-  },
-  {
-    "role": "assistant",
-    "content": "Executed scroll successfully, Sir."
-  },
-  {
-    "role": "user",
-    "content": "scroll down 40 notches at position 1550, 700 in one go, then take a screenshot"
-  },
-  {
-    "role": "assistant",
-    "content": "Done! Screenshot captured after scrolling down 40 notches at position (1550, 700). Saved to: D:\\Ai\\test\\vs\\cli\\public\\audio\\screen_1787990471127.png. URL: /audio/screen_1787990471127.png\n\nYou can see **Torrentio RD** is clearly visible in the sources panel now, right here under the \"Torrents\" section."
+    "content": "stremio was already running (minimized) — brought it to the front, Sir."
   }
 ]
