@@ -724,6 +724,27 @@ async function getUIElementTree(processName?: string, windowTitle?: string): Pro
     }
 }
 
+// Reads the real URL out of a browser's own address bar via UI Automation
+// (see get-browser-url.ps1) instead of guessing from a screenshot. This is
+// what makes "summarize this page" work for a page the user navigated to
+// themselves — JARVIS never recorded a URL for it via open_url, so without
+// this the only option would be OCR-ing the visible screen.
+async function getActiveBrowserUrl(): Promise<{ url: string; title: string; process: string } | null> {
+    const scriptPath = path.join(BASE_DIR, 'scripts', 'get-browser-url.ps1');
+    try {
+        const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath];
+        const { stdout } = await execFilePromise('powershell', args, { windowsHide: true, timeout: 10000 });
+        const parsed = safeJsonParse(stdout.trim());
+        if (parsed && typeof parsed.url === 'string' && parsed.url.trim().length > 0) {
+            return { url: parsed.url.trim(), title: parsed.title || '', process: parsed.process || '' };
+        }
+        return null;
+    } catch (e: any) {
+        console.error(chalk.yellow(`[Browser URL]: query failed: ${e.message}`));
+        return null;
+    }
+}
+
 // --- Input recording (click/keystroke observation for teaching) ---
 // OFF by default, only starts when explicitly toggled on from the UI. Scoped to
 // whichever app was in focus at start time (the recorder script itself filters
@@ -1057,7 +1078,7 @@ function getToolDefinitions() {
             type: "function",
             function: {
                 name: "read_web_page",
-                description: "Fetch and read the full text from an HTTP/HTTPS webpage URL. Do NOT pass screenshot paths or local files to this tool.",
+                description: "Fetch and read the full text from an HTTP/HTTPS webpage URL. Omit the url (or pass 'page'/'this'/'current') to read whatever page the user currently has open in their browser — this reads the REAL URL straight from the browser's own address bar via UI Automation, so it works even for a page the user navigated to themselves that JARVIS never opened. Falls back to OCR-ing the visible screen only if no browser tab can be read. Do NOT pass screenshot paths or local files to this tool.",
                 parameters: {
                     type: "object",
                     properties: {
@@ -2800,7 +2821,15 @@ async function executeReadWebPage(args: any): Promise<string> {
         }
 
         if (!rawInput || /^(?:current|this|open|the post|the link|page|the page|read page|read the post|read the page)$/i.test(rawInput)) {
-            if (lastOpenedUrl) {
+            // Prefer the browser's OWN address bar (real, live URL) over our
+            // own memory of what we last opened — if the user tabbed away or
+            // navigated manually since then, lastOpenedUrl is stale and would
+            // silently summarize the wrong page.
+            const liveBrowser = await getActiveBrowserUrl();
+            if (liveBrowser) {
+                url = liveBrowser.url;
+                console.log(chalk.blue(`[Web]: Read active tab URL from ${liveBrowser.process}'s address bar: ${url}`));
+            } else if (lastOpenedUrl) {
                 url = lastOpenedUrl;
             } else if (lastSearchResults.length > 0) {
                 url = lastSearchResults[0].url;
