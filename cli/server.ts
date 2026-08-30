@@ -4725,7 +4725,21 @@ function detectConversationModeIntent(query: string): { turnOn: boolean } | null
 }
 
 function isVisualQuery(query: string): boolean {
-    return /\b(?:what(?:'s| is) happening|describe (?:the )?(?:scene|screen|movie|image|video|display)|what am i watching|who is (?:that|this|on screen|the character)|what do you see|look at (?:this|my screen|the screen)|what movie|what scene|explain (?:this|the scene|whats happening|what is happening)|what's on (?:my|the) screen|what is on (?:my|the) screen|who is that|can you see (?:what|my|this|me|it)?|what am i doing|see what i'?m doing|do you see|tell me what is on|can you see|what's going on|read (?:the |my )?(?:browser|screen|page|article|post|document)|read whats? on|read this|what does (?:this|it) say)\b/i.test(query);
+    return /\b(?:what(?:'s| is) happening|describe (?:the )?(?:scene|screen|movie|image|video|display)|what am i watching|who is (?:that|this|on screen|the character)|what do you see|look at (?:this|my screen|the screen)|what movie|what scene|explain (?:this|the scene|whats happening|what is happening)|what's on (?:my|the) screen|what is on (?:my|the) screen|who is that|can you see (?:what|my|this|me|it)?|what am i doing|see what i'?m doing|do you see|tell me what is on|can you see|what's going on|read (?:the |my )?(?:browser|screen)|read whats? on|read this|what does (?:this|it) say)\b/i.test(query);
+}
+
+// A request about a PAGE's actual content (an article, a post, a document) has a
+// real tool for the job — read_web_page, which now reads the live URL straight out
+// of the browser's address bar (see getActiveBrowserUrl) and fetches the real text.
+// That's strictly more accurate than eyeballing a screenshot, so these queries must
+// skip the vision-attachment path entirely in buildUserMessagePayload — otherwise,
+// whenever a fresh Live Vision frame happens to be cached (observed: effectively
+// always, once screen-share has been used once), the model gets an image shortcut
+// sitting right there and just narrates whatever's in it, real page content or not,
+// instead of ever considering the tool call. "screen" is excluded here deliberately —
+// "what's on my screen" is still a genuine visual question, not a page-content one.
+function isPageContentQuery(query: string): boolean {
+    return /\b(?:page|article|post|document)\b/i.test(query) && !/\bscreen\b/i.test(query);
 }
 
 async function buildUserMessagePayload(userInput: string): Promise<any> {
@@ -4751,8 +4765,9 @@ async function buildUserMessagePayload(userInput: string): Promise<any> {
     const isUIClickRetry = isDissatisfactionQuery(userInput) && hasRecentUIClickActivity();
     const isExplicitScreenQuery = isVisualQuery(userInput) || isSpotifyRetry || isUIClickRetry;
     const hasFreshLiveFrame = latestLiveFrame && (Date.now() - latestLiveFrame.timestamp < 15000);
+    const isPageQuery = isPageContentQuery(userInput);
 
-    if (isExplicitScreenQuery || hasFreshLiveFrame) {
+    if (!isPageQuery && (isExplicitScreenQuery || hasFreshLiveFrame)) {
         let frameBase64 = latestLiveFrame?.base64;
         let ocrText = latestLiveFrame?.ocrText;
 
