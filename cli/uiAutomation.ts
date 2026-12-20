@@ -129,7 +129,37 @@ export function scoreElementNameMatch(elementName: string, description: string):
     const descCoverage = overlap / descWords.length;
     let score = nameCoverage * 70 + descCoverage * 30;
     if (name.includes(desc) || desc.includes(name)) score += 10;
+
+    // If the description asks for a specific quality/resolution token (e.g. 1080p, 4k, 720p),
+    // avoid letting a generic header/filter ("Torrentio RD") outscore an entry with that token.
+    const qualityTokens = desc.match(/\b(?:4k|2160p|1080p|720p|480p|hdr|remux|hevc|x265|x264)\b/gi) || [];
+    if (qualityTokens.length > 0) {
+        const matchedQuality = qualityTokens.filter(qt => name.includes(qt.toLowerCase())).length;
+        if (matchedQuality > 0) {
+            score += matchedQuality * 35;
+        } else {
+            score *= 0.35;
+        }
+    }
+
+    // If the description names a specific streaming addon/provider (e.g. Torrentio vs DebridSearch),
+    // never match an entry from a completely different provider just because movie words overlap.
+    const providerTokens = desc.match(/\b(?:torrentio|debridsearch|mediafusion|comet|knightcrawler|annatar|jackettio|cinemeta|orion)\b/gi) || [];
+    if (providerTokens.length > 0 && !providerTokens.some(pt => name.includes(pt.toLowerCase()))) {
+        return 0;
+    }
     return score;
+}
+
+export function isLargeContainerElement(el: IUIAutomationElement, windows: IOpenWindow[]): boolean {
+    const typeLower = String(el.type || '').toLowerCase();
+    if (!['pane', 'window', 'document'].includes(typeLower)) return false;
+    return windows.some((w) => {
+        if (w.minimized || w.w === null || w.h === null) return false;
+        const coversMostOfWindow = el.w >= w.w * 0.6 && el.h >= w.h * 0.6;
+        const matchesWindowTitle = normalizeTitleForMatch(el.name).toLowerCase() === normalizeTitleForMatch(w.title).toLowerCase();
+        return coversMostOfWindow || matchesWindowTitle;
+    });
 }
 
 export function adjustForWindowMovement(
@@ -300,16 +330,26 @@ export function createUiAutomationController(deps: IUiAutomationDeps) {
     }
 
     async function performMouseClick(x: number, y: number): Promise<void> {
-        const script = `${DPI_AWARE_PS_PREFIX}[Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${x}, ${y}); Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(int dwFlags, int dx, int dy, int cButtons, int dwExtraInfo);' -Name "Win32MouseEvent" -Namespace "Win32" -PassThru; [Win32.Win32MouseEvent]::mouse_event(0x0002, 0, 0, 0, 0); Start-Sleep -Milliseconds 50; [Win32.Win32MouseEvent]::mouse_event(0x0004, 0, 0, 0, 0);`;
+        if (!Number.isFinite(x) || !Number.isFinite(y)) {
+            throw new Error(`Invalid click coordinates (${x}, ${y})`);
+        }
+        const px = Math.round(x);
+        const py = Math.round(y);
+        const script = `${DPI_AWARE_PS_PREFIX}[Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${px}, ${py}); Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(int dwFlags, int dx, int dy, int cButtons, int dwExtraInfo);' -Name "Win32MouseEvent" -Namespace "Win32" -PassThru; [Win32.Win32MouseEvent]::mouse_event(0x0002, 0, 0, 0, 0); Start-Sleep -Milliseconds 50; [Win32.Win32MouseEvent]::mouse_event(0x0004, 0, 0, 0, 0);`;
         await execFilePromise('powershell', ['-NoProfile', '-Command', script], { windowsHide: true });
     }
 
     async function performMouseScroll(x: number, y: number, direction: 'up' | 'down', amount: number): Promise<void> {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) {
+            throw new Error(`Invalid scroll coordinates (${x}, ${y})`);
+        }
+        const px = Math.round(x);
+        const py = Math.round(y);
         const wheelDelta = direction === 'down' ? -120 : 120;
         const notches = Array(Math.max(1, Math.min(amount, 20)))
             .fill(`[Win32.Win32MouseEvent]::mouse_event(0x0800, 0, 0, ${wheelDelta}, 0); Start-Sleep -Milliseconds 30;`)
             .join(' ');
-        const script = `${DPI_AWARE_PS_PREFIX}[Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${x}, ${y}); Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(int dwFlags, int dx, int dy, int cButtons, int dwExtraInfo);' -Name "Win32MouseEvent" -Namespace "Win32" -PassThru; ${notches}`;
+        const script = `${DPI_AWARE_PS_PREFIX}[Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${px}, ${py}); Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(int dwFlags, int dx, int dy, int cButtons, int dwExtraInfo);' -Name "Win32MouseEvent" -Namespace "Win32" -PassThru; ${notches}`;
         await execFilePromise('powershell', ['-NoProfile', '-Command', script], { windowsHide: true });
     }
 
@@ -464,7 +504,12 @@ try {
         elementKey: string,
         isShortLabel: boolean
     ): Promise<string | null> {
-        if (Date.now() - lastOcrTimestamp > 10000 || lastOcrLines.length === 0) {
+        let forcedRefresh = false;
+        if (resolvedWindow && !resolvedWindow.foreground) {
+            const focused = await focusWindowAndSettle(resolvedWindow.title);
+            if (focused.focused) forcedRefresh = true;
+        }
+        if (forcedRefresh || Date.now() - lastOcrTimestamp > 10000 || lastOcrLines.length === 0) {
             await extractScreenText();
         }
         if (lastOcrLines.length === 0) return null;
@@ -494,7 +539,8 @@ try {
         const anchorWindow = resolvedWindow || findWindowContainingPoint(clickX, clickY, windows);
         if (anchorWindow?.title) await focusWindowAndSettle(anchorWindow.title);
         await performMouseClick(clickX, clickY);
-        if (isShortLabel) {
+        const isTransientLabel = /\b(?:result|results|stream|streams|entry|title|torrent|thumbnail|poster|card|1080p|720p|2160p|4k)\b/i.test(elementKey);
+        if (isShortLabel && !isTransientLabel) {
             saveUIElement(elementKey, clickX, clickY, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined, anchorWindow?.w ?? undefined, anchorWindow?.h ?? undefined);
         }
         lastUIClickAttempt = { name: elementKey, x: clickX, y: clickY, timestamp: Date.now() };
@@ -556,7 +602,7 @@ try {
 
         const onScreen = elements.filter((el) => windows.some((w) =>
             !w.minimized && w.x !== null && w.y !== null && w.w !== null && w.h !== null &&
-            el.x >= w.x && el.x <= w.x + w.w && el.y >= w.y && el.y <= w.y + w.h));
+            el.x >= w.x && el.x <= w.x + w.w && el.y >= w.y && el.y <= w.y + w.h) && !isLargeContainerElement(el, windows));
 
         let best: IUIAutomationElement | null = null;
         let bestScore = 0;
@@ -576,7 +622,8 @@ try {
         const anchorWindow = resolvedWindow || findWindowContainingPoint(best.x, best.y, windows);
         if (anchorWindow?.title) await focusWindowAndSettle(anchorWindow.title);
         await performMouseClick(best.x, best.y);
-        if (isShortLabel) {
+        const isTransientLabel = /\b(?:result|results|stream|streams|entry|title|torrent|thumbnail|poster|card|1080p|720p|2160p|4k)\b/i.test(elementKey);
+        if (isShortLabel && !isTransientLabel) {
             saveUIElement(elementKey, best.x, best.y, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined, anchorWindow?.w ?? undefined, anchorWindow?.h ?? undefined);
         }
         lastUIClickAttempt = { name: elementKey, x: best.x, y: best.y, timestamp: Date.now() };

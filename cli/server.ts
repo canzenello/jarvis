@@ -224,6 +224,7 @@ import {
     createUiAutomationController
 } from './uiAutomation';
 import { createSpotifyController } from './spotifyController';
+import { createStremioController, parseStremioIntent } from './stremioController';
 import {
     generatePiperSpeech,
     listPiperVoices,
@@ -728,6 +729,17 @@ const {
     executeSpotifyPlay
 } = spotifyCtrl;
 
+const stremioCtrl = createStremioController({
+    baseDir: BASE_DIR,
+    launchStremio: () => executeManageApplications({ action: 'launch', app: 'stremio' }),
+    getOpenWindows: () => getOpenWindows(),
+    focusWindowAndSettle: (windowTitle, processName) => focusWindowAndSettle(windowTitle, processName),
+    extractScreenText: () => extractScreenText(),
+    getUIElementTree: (processName, windowTitle) => getUIElementTree(processName, windowTitle),
+    performMouseClick: (x, y) => performMouseClick(x, y),
+    performMouseScroll: (x, y, direction, amount) => performMouseScroll(x, y, direction, amount)
+});
+
 function loadAppPaths(): Record<string, string> {
     if (fs.existsSync(APP_PATHS_FILE)) {
         try {
@@ -886,12 +898,12 @@ const TOOL_GROUPS: Record<string, string[]> = {
     spotify: ['spotify_play', 'spotify_control', 'list_spotify_playlists', 'set_volume', 'app_volume'],
     web: ['read_web_page', 'open_url', 'news_digest'],
     memory: ['remember_fact', 'recall_fact', 'learn_rule', 'forget_memory', 'learn_skill', 'run_skill', 'switch_persona'],
-    ui_automation: ['click_element', 'ui_click', 'ui_type', 'list_windows', 'inspect_ui_elements', 'focus_window', 'send_hotkey', 'scroll', 'capture_screen', 'recall_recent_input'],
+    ui_automation: ['click_element', 'ui_click', 'ui_type', 'list_windows', 'inspect_ui_elements', 'focus_window', 'send_hotkey', 'scroll', 'capture_screen', 'recall_recent_input', 'stremio_play'],
     dev: ['view_file', 'write_to_file', 'replace_file_content', 'run_command', 'grep_search', 'find_by_name', 'list_dir', 'git_status', 'git_diff'],
     models: ['list_models', 'switch_model', 'switch_persona'],
     productivity: ['set_reminder', 'list_reminders', 'cancel_reminder', 'read_clipboard', 'write_clipboard', 'clipboard_history', 'calendar_add', 'calendar_today', 'calendar_upcoming', 'calendar_delete', 'manage_todos', 'focus_timer', 'morning_briefing', 'search_knowledge_base', 'manage_triggers', 'news_digest'],
     system: ['pc_health', 'power_control', 'kill_process', 'app_volume', 'screenshot_to_clipboard', 'search_user_files', 'read_user_file', 'search_knowledge_base', 'workspace_mode', 'run_routine', 'manage_triggers', 'trigger_webhook'],
-    media: ['youtube_play', 'youtube_control', 'youtube_summarize']
+    media: ['youtube_play', 'youtube_control', 'youtube_summarize', 'stremio_play']
 };
 
 const GROUP_KEYWORDS: Record<string, RegExp> = {
@@ -900,12 +912,12 @@ const GROUP_KEYWORDS: Record<string, RegExp> = {
     spotify: /\b(play|playrandom|pause|resume|skip|next song|previous song|spotify|song|songs|music|playlist|playlists|artist|album|lofi|track|tracks|listen|liked songs|suggested|suggestions|favorites|random|shuffle|volume|louder|quieter|mute|unmute)\b/i,
     web: /\b(page|article|post|document|summar|website|this site|read (?:this|the)|url|link|open (?:result|link|that|this)|open \d|gmail|hotmail|outlook|rss|news|headlines)\b/i,
     memory: /\b(remember|save (?:this|that)|note that|memorize|recall|do you remember|what do you know|memory|forget|rule|guideline|from now on|always|never|skill|macro|routine|workflow|persona|mode)\b/i,
-    ui_automation: /\b(click|press|tap|select|choose|window|windows|taskbar|scroll|type|hotkey|ctrl|alt|shift|switch to|bring back|focus on|address bar|tab|button|screen|screenshot|see my|look at|watching|record(?:ing|ed)?|watch(?:ed|ing)? me|navigate|navigating|stremio|streamio)\b/i,
+    ui_automation: /\b(click|press|tap|select|choose|window|windows|taskbar|scroll|type|hotkey|ctrl|alt|shift|switch to|bring back|focus on|address bar|tab|button|screen|screenshot|see my|look at|watching|record(?:ing|ed)?|watch(?:ed|ing)? me|navigate|navigating|stremio|streamio|streami|stremi|stremo)\b/i,
     dev: /\b(file|files|code|run|execute|npm|git|diff|branch|commit|pytest|command|build|test|edit|replace|fix|grep|codebase|directory|folder|view|write|create)\b/i,
     models: /\b(model|models|lm studio|switch model|list models|llm|persona)\b/i,
     productivity: /\b(remind|reminder|reminders|timer|alarm|schedule|scheduled|clipboard|copied|copy|paste|calend[ae]r|calandar|meeting|meetings|event|events|appointment|appointments|agenda|week|upcoming|briefing|morning briefing|today|todo|todos|task|tasks|focus|pomodoro|break|notes|knowledge base|docs|trigger|automation|rss|news|headlines)\b/i,
     system: /\b(cpu|ram|memory|disk|battery|health|stats|resource|process|kill|close app|sleep|lock|restart|shutdown|brightness|mute|unmute|volume|clipboard|screenshot to clipboard|downloads|desktop|documents|find file|search file|notes|knowledge base|pdf|docx|workspace|mode|routine|trigger|automation|night mode|snap|split screen|webhook|smart home|home assistant|light|lights|lamp|scene)\b/i,
-    media: /\b(youtube|video|videos|watch|skip ad|ad|fullscreen|caption|transcript|summarize video)\b/i
+    media: /\b(youtube|video|videos|watch|skip ad|ad|fullscreen|caption|transcript|summarize video|stremio|streamio|streami|stremi|stremo|4k|2160p|1080p|720p|torrentio)\b/i
 };
 
 // Broadly useful enough (or common enough as a fallback) to always include, keeping
@@ -1019,8 +1031,11 @@ function computeActiveToolGroups(userInput: string, routedDomain?: IntentDomain)
 
 function selectRelevantTools(userInput: string, allTools: any[], activeGroups?: Set<string>): any[] {
     const groups = activeGroups || computeActiveToolGroups(userInput);
+    const allowInputRecall = isInputRecordingActive()
+        || /\b(?:watch|watching|record|recorded|did i|what did i|taught)\b/i.test(userInput);
     return allTools.filter((t: any) => {
         const name = t.function?.name;
+        if (name === 'recall_recent_input' && !allowInputRecall) return false;
         if (ALWAYS_ON_TOOLS.has(name)) return true;
         for (const group of groups) {
             if (TOOL_GROUPS[group]?.includes(name)) return true;
@@ -1843,6 +1858,22 @@ function getToolDefinitions() {
                         path: { type: "string", description: "Full file path returned by search_user_files" }
                     },
                     required: ["path"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "stremio_play",
+                description: "End-to-end Stremio controller: opens Stremio, searches for a movie/show title, opens the matching result, switches to All / preferred provider (default Torrentio RD), scrolls to find the preferred quality stream (default 1080p), and clicks to start playback.",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        query: { type: "string", description: "Movie or series title to search and play in Stremio" },
+                        quality: { type: "string", description: "Optional stream quality (e.g. '1080p', '4k', '720p'). Defaults to playbook preference ('1080p')." },
+                        provider: { type: "string", description: "Optional addon/provider filter (e.g. 'Torrentio RD', 'DebridSearch'). Defaults to playbook preference ('Torrentio RD')." }
+                    },
+                    required: ["query"]
                 }
             }
         },
@@ -3590,8 +3621,9 @@ async function buildSystemPromptWithMemory(
     base += `\n\n### 💬 CONVERSATION & AUTONOMOUS AGENT INSTRUCTIONS:
 - Maintain continuous context across the conversation history.
 - Return only the user-facing answer after tools finish. Do not output raw thinking tags.
+- NEVER reply with "Let me scroll...", "Capturing the screen...", or "I will check..." without actually invoking the tool call in the SAME turn.
 - For "open/launch/start app X", call 'manage_applications' with action="launch" directly (only search the web if it reports the app wasn't found).
-- For web searches, call 'web_search' — unless ### RECENTLY OPENED APP applies and no other destination is named; for "open 1/2/3", call 'open_url'. For a specific URL, call 'read_web_page'.`;
+- For web searches, call 'web_search' — unless ### ACTIVE TARGET APP applies and no other destination is named; for "open 1/2/3", call 'open_url'. For a specific URL, call 'read_web_page'.`;
 
     if (includeAll || groups.has('dev')) {
         base += `\n- 💻 CODING AGENT: Use 'git_status'/'git_diff' for repo checks, 'view_file', 'grep_search', 'list_dir', 'find_by_name' to inspect, 'write_to_file'/'replace_file_content' to edit, and 'run_command' to build/test. Self-heal failures step-by-step.`;
@@ -3625,7 +3657,7 @@ async function buildSystemPromptWithMemory(
         base += `\n- 🖥️ SYSTEM, WORKSPACES & FILES: Use 'pc_health' for stats, 'power_control' for mute/lock/brightness/sleep/restart, 'app_volume' for per-app audio, 'kill_process' to stop apps, 'screenshot_to_clipboard', 'workspace_mode'/'run_routine' for presets or snapping windows left/right, 'manage_triggers'/'trigger_webhook' for smart home/automations, and 'search_user_files'/'read_user_file'/'search_knowledge_base' (PDF, DOCX, TXT, code) for local files.`;
     }
     if (includeAll || groups.has('media')) {
-        base += `\n- ▶️ YOUTUBE: Use 'youtube_play' to search and play a video, 'youtube_control' for play/pause/skip_ad/mute/fullscreen/next, and 'youtube_summarize' to read video details and captions.`;
+        base += `\n- ▶️ MEDIA (YOUTUBE & STREMIO): Use 'stremio_play' to open Stremio, search for a movie/show, filter to Torrentio RD, scroll to a 1080p stream, and start playback automatically. Use 'youtube_play' / 'youtube_control' / 'youtube_summarize' for YouTube.`;
     }
 
     if (lastUploadedDocument && (Date.now() - lastUploadedDocument.uploadedAt < 30 * 60 * 1000)) {
@@ -4113,15 +4145,14 @@ async function executeSingleToolCall(
         // Exact match first, then a loose substring match — the model won't always
         // phrase a name identically to how it (or the user) named it last time
         // (e.g. "spotify search" vs "spotify search bar").
+        const rawArgX = Number(toolArgs.x);
+        const rawArgY = Number(toolArgs.y);
+        const hasExplicitCoords = Number.isFinite(rawArgX) && Number.isFinite(rawArgY);
         let known = elementName ? elements[elementName] : undefined;
-        // The "elementName.includes(k)" side of this is only safe for a genuinely
-        // short label — a model occasionally echoes a whole previous tool-result
-        // sentence back in as 'name' (observed verbatim in jarvis_ui_elements.json),
-        // and a long garbage string contains almost every short saved key as a
-        // substring, so it would spuriously "match" and reuse an unrelated element's
-        // coordinates. Cap it out of that side of the check; exact and "k contains
-        // elementName" matching are unaffected.
-        if (!known && elementName) {
+        // Only fall back to loose substring matching when no fresh explicit coordinates
+        // were passed — otherwise fresh coordinates for "the dog stars source" get
+        // hijacked by a previously saved movie poster "the dog stars".
+        if (!known && elementName && !hasExplicitCoords) {
             const matchKey = Object.keys(elements).find(k => k.includes(elementName) || (elementName.length <= 60 && elementName.includes(k)));
             if (matchKey) known = elements[matchKey];
         }
@@ -4169,20 +4200,35 @@ async function executeSingleToolCall(
             }
         }
 
-        const clickX = adjusted ? adjusted.x : toolArgs.x;
-        const clickY = adjusted ? adjusted.y : toolArgs.y;
+        const clickX = adjusted ? adjusted.x : rawArgX;
+        const clickY = adjusted ? adjusted.y : rawArgY;
         const wasReanchored = Boolean(adjusted && (adjusted.x !== known!.x || adjusted.y !== known!.y));
-        const isTransientContentLabel = /\b(?:result|results|stream|streams|torrent|thumbnail|poster|card)\b/i.test(elementName);
-        if (elementName && elementName.length <= 60 && !isTransientContentLabel && !useKnown && typeof toolArgs.x === 'number' && typeof toolArgs.y === 'number') {
+        if (!Number.isFinite(clickX) || !Number.isFinite(clickY)) {
+            if (elementName) {
+                const hintWinTitle = windowTitleArg || known?.windowTitle;
+                const targetWin = hintWinTitle
+                    ? windows.find(w => !w.minimized && (w.title.toLowerCase().includes(hintWinTitle.toLowerCase()) || hintWinTitle.toLowerCase().includes(w.title.toLowerCase()))) || null
+                    : null;
+                const ocrHit = await tryClickViaOcr(elementName, targetWin, windows, elementName, true);
+                if (ocrHit) {
+                    result = ocrHit;
+                    return { result, screenshotUrl: turnScreenshotUrl, screenshotPath: turnScreenshotPath, weatherCard, cards };
+                }
+            }
+            result = `ui_click requires numeric x and y coordinates (or a known element name / visible OCR label). Call click_element or capture_screen first.`;
+            return { result, screenshotUrl: turnScreenshotUrl, screenshotPath: turnScreenshotPath, weatherCard, cards };
+        }
+        const isTransientContentLabel = /\b(?:result|results|stream|streams|entry|title|torrent|thumbnail|poster|card|1080p|720p|2160p|4k)\b/i.test(elementName);
+        if (elementName && elementName.length <= 60 && !isTransientContentLabel && !useKnown && hasExplicitCoords) {
             const anchorWindow = windowTitleArg
                 ? windows.find(w => !w.minimized && (w.title.toLowerCase().includes(windowTitleArg.toLowerCase()) || windowTitleArg.toLowerCase().includes(w.title.toLowerCase())))
-                : findWindowContainingPoint(toolArgs.x, toolArgs.y, windows);
+                : findWindowContainingPoint(rawArgX, rawArgY, windows);
             if (windowTitleArg && !anchorWindow) {
                 console.log(chalk.yellow(`[UI Click]: Not persisting "${elementName}" — windowTitle hint "${windowTitleArg}" didn't match any open window.`));
             } else {
-                saveUIElement(elementName, toolArgs.x, toolArgs.y, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined, anchorWindow?.w ?? undefined, anchorWindow?.h ?? undefined);
+                saveUIElement(elementName, rawArgX, rawArgY, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined, anchorWindow?.w ?? undefined, anchorWindow?.h ?? undefined);
                 if (isCorrectingThisElement) {
-                    console.log(chalk.yellow(`[UI Click]: Overwriting stale remembered position for "${elementName}" (was ${known!.x},${known!.y}) with correction (${toolArgs.x},${toolArgs.y})`));
+                    console.log(chalk.yellow(`[UI Click]: Overwriting stale remembered position for "${elementName}" (was ${known!.x},${known!.y}) with correction (${rawArgX},${rawArgY})`));
                 } else if (isWindowMismatch) {
                     console.log(chalk.yellow(`[UI Click]: Remembered position for "${elementName}" belonged to a different window ("${staleWindowTitle}") — learning a fresh one for "${windowTitleArg}".`));
                 }
@@ -4338,6 +4384,8 @@ async function executeSingleToolCall(
         }
     } else if (toolName === 'read_user_file') {
         result = await readUserDocument(String(toolArgs.path || ''));
+    } else if (toolName === 'stremio_play') {
+        result = await stremioCtrl.playOnStremio(toolArgs);
     } else if (toolName === 'youtube_play') {
         result = await youtubePlay(String(toolArgs.query || ''));
     } else if (toolName === 'youtube_control') {
@@ -4593,7 +4641,7 @@ async function handleToolCalls(
         'set_reminder', 'list_reminders', 'cancel_reminder', 'write_clipboard', 'clipboard_history',
         'calendar_add', 'calendar_today', 'calendar_upcoming', 'calendar_delete', 'manage_todos', 'focus_timer',
         'power_control', 'kill_process', 'screenshot_to_clipboard',
-        'youtube_play', 'youtube_control', 'workspace_mode', 'run_routine', 'manage_triggers', 'trigger_webhook',
+        'youtube_play', 'youtube_control', 'stremio_play', 'workspace_mode', 'run_routine', 'manage_triggers', 'trigger_webhook',
         'git_status', 'browser_tabs', 'news_digest'
     ]);
 
@@ -4734,7 +4782,7 @@ async function handleToolCalls(
             messages: synthesisMessages,
             tools: toolsForSynthesis,
             tool_choice: isDeepChain ? undefined : 'auto',
-            max_tokens: isDeepChain ? 6144 : 1800,
+            max_tokens: isDeepChain ? 6144 : 2600,
             stream: config.stream !== false,
             signal,
             onToken: (delta) => {
@@ -4929,6 +4977,16 @@ function isFreshClickIntent(query: string): boolean {
 // goes through normal tool selection.
 function isCasualAcknowledgment(query: string): boolean {
     return /^(?:thanks?(?: you)?(?: so much| very much)?|ty|thx|cool|nice|awesome|great|sweet|perfect|nice one|good job|well done|got it|okay|ok|alright|appreciate it|cheers|noted)[.!?]*$/i.test(query.trim());
+}
+
+function isActionApprovalFollowUp(query: string, history: IMessage[]): boolean {
+    if (!/^(?:ok|okay|alright|yes|yeah|yep|sure|go ahead|do it|please)[.!]*$/i.test(query.trim())) {
+        return false;
+    }
+    const lastAssistant = [...history].reverse().find(m => m.role === 'assistant' && typeof m.content === 'string');
+    const prev = (lastAssistant?.content || '').trim();
+    if (!prev) return false;
+    return /\?$|(?:\b(?:let me|shall i|would you|want me to|need to|scroll|click|capturing|checking|start playback|open|search)\b)/i.test(prev);
 }
 
 // "Watch me click/do/type X" — an explicit spoken request to start teaching is just
@@ -6132,6 +6190,47 @@ app.post('/api/chat', async (req, res) => {
         }
 
         const trimmedInput = userInput.trim();
+
+        // Trainable Stremio playbook preference shortcut ("prefer 4k on stremio", "on stremio use torrentio rd")
+        if (/\b(?:stremio|streamio|streami|stremi|stremo)\b/i.test(trimmedInput) && /\b(?:prefer|always use|default|from now on)\b/i.test(trimmedInput)) {
+            const qMatch = trimmedInput.match(/\b(4k|2160p|1080p|720p|480p)\b/i);
+            const pMatch = trimmedInput.match(/\b(torrentio\s*rd|torrentio|debridsearch|mediafusion|comet|knightcrawler)\b/i);
+            if (qMatch || pMatch) {
+                const updated = stremioCtrl.saveStremioPreferences({
+                    ...(qMatch ? { preferredQuality: qMatch[1].toLowerCase() } : {}),
+                    ...(pMatch ? { preferredProvider: pMatch[1].replace(/\s+/g, ' ').trim() } : {})
+                });
+                const prefReply = `Updated your Stremio playbook, Sir: provider "${updated.preferredProvider}", quality "${updated.preferredQuality}".`;
+                await sendChatShortcutReply(res, userInput, prefReply, skipTts);
+                return;
+            }
+        }
+
+        // Direct Stremio end-to-end playback ("play spiderman on streamio", "play spiderman 2003 in 4k")
+        const allowImplicitStremio = Boolean(
+            lastFocusedApp &&
+            lastFocusedApp.name.toLowerCase() === 'stremio' &&
+            Date.now() - lastFocusedApp.timestamp < 5 * 60 * 1000
+        );
+        const parsedStremio = parseStremioIntent(userInput, allowImplicitStremio);
+        if (parsedStremio) {
+            lastFocusedApp = { name: 'stremio', timestamp: Date.now() };
+            const stremioReply = await stremioCtrl.playOnStremio(parsedStremio);
+            if (isToolResultSuccessful(stremioReply)) {
+                lastSuccessfulAction = {
+                    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                    capturedFromInput: userInput,
+                    toolName: 'stremio_play',
+                    args: parsedStremio,
+                    outcome: stremioReply,
+                    timestamp: new Date().toISOString()
+                };
+            }
+            console.log(chalk.cyan(`[JARVIS]: ${stremioReply}`));
+            await sendChatShortcutReply(res, userInput, stremioReply, skipTts);
+            return;
+        }
+
         const isDirectRandomMusic = /^(?:(?:open|launch|start)\s+spotify(?:\s+and)?\s+)?(?:play\s*)?(?:me\s+)?(?:a\s+|some\s+|something\s+)?random(?:\s+(?:song|track|music|playlist|songs|tracks|one))?[.!?]*$/i.test(trimmedInput)
             || /^(?:(?:open|launch|start)\s+spotify(?:\s+and)?\s+)?(?:play\s+)?(?:a\s+)?random(?:\s+song|\s+one)?\s+from\s+(?:my\s+)?suggested(?:\s+songs?)?[.!?]*$/i.test(trimmedInput)
             || /^(?:(?:open|launch|start)\s+spotify(?:\s+and)?\s+)?shuffle(?:\s+(?:my\s+)?(?:suggested\s+songs?|music|spotify))?[.!?]*$/i.test(trimmedInput);
@@ -6325,7 +6424,10 @@ app.post('/api/chat', async (req, res) => {
 
         await compactChatHistoryIfNeeded(config);
 
-        const forceDirectAnswer = isVisualQuery(userInput) || isWatchingSummaryQuery(userInput) || isCasualAcknowledgment(userInput);
+        const isApprovalFollowUp = isActionApprovalFollowUp(userInput, chatHistory);
+        const forceDirectAnswer = isVisualQuery(userInput)
+            || isWatchingSummaryQuery(userInput)
+            || (!isApprovalFollowUp && isCasualAcknowledgment(userInput));
         const isSpotifyRetry = isDissatisfactionQuery(userInput) && hasRecentSpotifyActivity();
         const isOpenSpotifyAndPlay = /\b(?:open|launch|start)\s+spotify\b.*\bplay\b/i.test(userInput);
         const isUIClickRetry = isDissatisfactionQuery(userInput) && hasRecentUIClickActivity();
@@ -6345,6 +6447,13 @@ app.post('/api/chat', async (req, res) => {
         const explicitTargetApp = detectTargetDesktopApp(userInput, knownDesktopAppKeys);
         if (explicitTargetApp) {
             lastFocusedApp = { name: explicitTargetApp, timestamp: Date.now() };
+            if (/^(?:can you\s+|please\s+|help me\s+)?(?:navigate|control|use)\s+[a-z0-9_-]{3,24}(?:\s+for\s+me)?[.!?]*$/i.test(trimmedInput)) {
+                await executeManageApplications({ action: 'launch', app: explicitTargetApp });
+                const label = explicitTargetApp.charAt(0).toUpperCase() + explicitTargetApp.slice(1);
+                const readyMsg = `${label} is open and ready, Sir. What would you like me to look for or click?`;
+                await sendChatShortcutReply(res, userInput, readyMsg, skipTts);
+                return;
+            }
         } else if (!lastFocusedApp || Date.now() - lastFocusedApp.timestamp >= 5 * 60 * 1000) {
             const recentText = chatHistory.slice(-2).map(m => typeof m.content === 'string' ? m.content : '').join(' ');
             const inheritedApp = detectTargetDesktopApp(recentText, knownDesktopAppKeys);
@@ -6356,7 +6465,7 @@ app.post('/api/chat', async (req, res) => {
         // Compute relevant tool groups; if no keyword matched and not forced, use LM Studio's
         // structured JSON router for a quick intent classification before loading tool schemas.
         let activeGroups = computeActiveToolGroups(userInput);
-        if (lastFocusedApp && (Date.now() - lastFocusedApp.timestamp < 5 * 60 * 1000) && activeGroups.size === 0) {
+        if ((isApprovalFollowUp || (lastFocusedApp && Date.now() - lastFocusedApp.timestamp < 5 * 60 * 1000)) && activeGroups.size === 0) {
             activeGroups.add('ui_automation');
         }
         if (lastPageLinks && lastPageLinks.links.length > 0 && (Date.now() - lastPageLinks.timestamp < 5 * 60 * 1000)

@@ -614,7 +614,9 @@ test('compiled server.js, piperTts.js & UI hooks presence', () => {
         '/api/health',
         'abortAndAwaitActiveChatTurn',
         'skipTts',
-        'shouldAttachRecoveryVision'
+        'shouldAttachRecoveryVision',
+        'stremio_play',
+        'parseStremioIntent'
     ]) {
         assert.ok(serverJs.includes(sym), `server.js missing ${sym}`);
     }
@@ -754,6 +756,7 @@ test('uiAutomation & spotifyController: pure helpers and controller init', () =>
         escapeSendKeysText,
         normalizeTitleForMatch,
         scoreElementNameMatch,
+        isLargeContainerElement,
         adjustForWindowMovement,
         findWindowContainingPoint,
         resolveWindowHint,
@@ -769,11 +772,21 @@ test('uiAutomation & spotifyController: pure helpers and controller init', () =>
     assert.strictEqual(escapeSendKeysText('Home Alone (1990) + 50%'), 'Home Alone {(}1990{)} {+} 50{%}');
     assert.strictEqual(normalizeTitleForMatch('Blog \u2010 Mozilla   Firefox'), 'Blog - Mozilla Firefox');
     assert.ok(scoreElementNameMatch('Search', 'search bar') > scoreElementNameMatch('Address and search bar', 'search bar'));
+    assert.ok(
+        scoreElementNameMatch('Torrentio RD 1080p Bluray', 'Torrentio RD 1080p stream entry') >
+        scoreElementNameMatch('Torrentio RD', 'Torrentio RD 1080p stream entry')
+    );
+    assert.strictEqual(
+        scoreElementNameMatch('[RD+] DebridSearch 1080p The.dog.stars.2026.mp4', 'Torrentio RD: The.dog.stars.2026.mp4'),
+        0
+    );
 
     const windows = [
         { title: 'Left App', process: 'left', x: 0, y: 0, w: 600, h: 800, minimized: false, foreground: false },
         { title: 'Right App', process: 'right', x: 800, y: 0, w: 600, h: 800, minimized: false, foreground: true }
     ];
+    assert.strictEqual(isLargeContainerElement({ name: 'Right App', type: 'Pane', x: 1100, y: 400, w: 600, h: 800 }, windows), true);
+    assert.strictEqual(isLargeContainerElement({ name: 'All', type: 'Button', x: 1300, y: 100, w: 60, h: 30 }, windows), false);
     assert.strictEqual(resolveWindowHint('left', windows)?.title, 'Left App');
     assert.strictEqual(resolveWindowHint('right', windows)?.title, 'Right App');
     assert.strictEqual(findWindowContainingPoint(900, 100, windows)?.title, 'Right App');
@@ -814,6 +827,127 @@ test('uiAutomation & spotifyController: pure helpers and controller init', () =>
     });
     assert.strictEqual(spCtrl.isSpotifyUserConnected(), false);
     assert.strictEqual(spCtrl.getSpotifyRedirectUri(), 'http://127.0.0.1:3000/spotify/callback');
+});
+
+test('stremioController: intent parsing, result matching, stream selection & playbook', () => {
+    const {
+        normalizeMediaTitle,
+        compactMediaTitle,
+        parseStremioIntent,
+        pickBestMediaResultLine,
+        pickBestStreamCandidate,
+        createStremioController
+    } = require('./dist/stremioController');
+
+    assert.strictEqual(normalizeMediaTitle('Spider-Man: Homecoming'), 'spider man homecoming');
+    assert.strictEqual(compactMediaTitle('Spider-Man'), 'spiderman');
+
+    assert.deepStrictEqual(
+        parseStremioIntent('can you play spiderman on streamio'),
+        { query: 'spiderman' }
+    );
+    assert.deepStrictEqual(
+        parseStremioIntent('can you play spiderman 2003 movie on streami'),
+        { query: 'spiderman 2003' }
+    );
+    assert.deepStrictEqual(
+        parseStremioIntent('open stremio and watch home alone 4k with torrentio rd'),
+        { query: 'home alone', quality: '4k', provider: 'torrentio rd' }
+    );
+    assert.deepStrictEqual(
+        parseStremioIntent('play spiderman 2003 in 4k'),
+        { query: 'spiderman 2003', quality: '4k' }
+    );
+    assert.deepStrictEqual(
+        parseStremioIntent('play spiderman 2003 in 1080p', true),
+        { query: 'spiderman 2003', quality: '1080p' }
+    );
+    assert.deepStrictEqual(
+        parseStremioIntent('play spiderman 2003', true),
+        { query: 'spiderman 2003' }
+    );
+    assert.strictEqual(parseStremioIntent('play spiderman song on youtube'), null);
+    assert.strictEqual(parseStremioIntent('play a 4k youtube video'), null);
+    assert.strictEqual(parseStremioIntent('can you navigate stremio for me'), null);
+
+    const win = { title: 'Stremio', process: 'stremio-shell-ng', x: 0, y: 0, w: 2560, h: 1550, minimized: false, foreground: true };
+    const ocrLines = [
+        { text: 'Search or paste link', x: 950, y: 60, width: 260, height: 30 },
+        { text: 'Spider-Man', x: 400, y: 560, width: 160, height: 30 },
+        { text: 'Spider-Man: Homecoming', x: 700, y: 560, width: 260, height: 30 }
+    ];
+    const pickedTitle = pickBestMediaResultLine(ocrLines, 'spiderman', win);
+    assert.strictEqual(pickedTitle?.line.text, 'Spider-Man');
+
+    const uiEls = [
+        { name: '[RD+] DebridSearch 1080p Spider-Man.mp4', type: 'Button', x: 2100, y: 350, w: 300, h: 60 },
+        { name: '[RD+] Torrentio 4k Spider-Man.2002.BDRip-HEVC 1080p.mkv', type: 'Button', x: 2100, y: 450, w: 300, h: 60 },
+        { name: '[RD+] Torrentio 1080p Spider-Man.2002.4K.Remaster.BluRay.mkv', type: 'Button', x: 2100, y: 550, w: 300, h: 60 }
+    ];
+    // Must skip [RD+] Torrentio 4k even when its inner filename says 1080p
+    const pickedStream1080 = pickBestStreamCandidate(uiEls, [], 'Torrentio RD', '1080p', win, true);
+    assert.strictEqual(pickedStream1080?.x, 2100);
+    assert.strictEqual(pickedStream1080?.y, 550);
+
+    // Must skip [RD+] Torrentio 1080p even if its filename mentions 4K Remaster, and pick Torrentio 4k
+    const pickedStream4k = pickBestStreamCandidate(uiEls, [], 'Torrentio RD', '4k', win, true);
+    assert.strictEqual(pickedStream4k?.x, 2100);
+    assert.strictEqual(pickedStream4k?.y, 450);
+
+    // When only Torrentio 4k ... 1080p is visible and 1080p is requested, must return null so caller scrolls
+    assert.strictEqual(
+        pickBestStreamCandidate([uiEls[1]], [], 'Torrentio RD', '1080p', win, true),
+        null
+    );
+
+    // WinRT OCR misreads ("Torrenti04k") must still be rejected for 1080p even on tall 6-line cards
+    const ocr4kMisread = [
+        { text: '[RD+] Torrenti04k', x: 2041, y: 335, width: 152, height: 17 },
+        { text: 'LAST USED', x: 2212, y: 339, width: 69, height: 9 },
+        { text: 'Spider-Man: Trilogy', x: 2040, y: 366, width: 324, height: 16 },
+        { text: '(2002-2007) BDRip-HEVC 1080POT HEVC-CLUB I', x: 2040, y: 388, width: 363, height: 16 },
+        { text: 'D P A I Mastered in 4K', x: 2040, y: 412, width: 152, height: 16 },
+        { text: 'Spider-Man (2002). mkv', x: 2040, y: 436, width: 173, height: 15 },
+        { text: '4 14.53GB Rutor', x: 2063, y: 459, width: 166, height: 13 }
+    ];
+    assert.strictEqual(pickBestStreamCandidate([], ocr4kMisread, 'Torrentio RD', '1080p', win, true), null);
+    assert.ok(pickBestStreamCandidate([], ocr4kMisread, 'Torrentio RD', '4k', win, false));
+
+    // Multi-line OCR cluster fallback when UIA is empty
+    const streamOcr = [
+        { text: 'Torrentio RD', x: 2050, y: 600, width: 120, height: 24 },
+        { text: '1080p Spider-Man Remaster 8.2 GB', x: 2180, y: 630, width: 260, height: 24 }
+    ];
+    const pickedOcrStream = pickBestStreamCandidate([], streamOcr, 'Torrentio RD', '1080p', win);
+    assert.ok(pickedOcrStream && pickedOcrStream.y >= 600);
+
+    // Filtered stream fallback: once the dropdown already selected Torrentio RD, a 1080p row
+    // without the provider name repeated still matches.
+    const filteredOnlyOcr = [
+        { text: 'Spider-Man.2002.1080p.BluRay.x264.mkv', x: 2150, y: 420, width: 320, height: 24 }
+    ];
+    assert.strictEqual(pickBestStreamCandidate([], filteredOnlyOcr, 'Torrentio RD', '1080p', win, false), null);
+    assert.strictEqual(pickBestStreamCandidate([], filteredOnlyOcr, 'Torrentio RD', '1080p', win, true)?.y, 432);
+
+    const tmpDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'jarvis-stremio-test-'));
+    try {
+        const ctrl = createStremioController({
+            baseDir: tmpDir,
+            launchStremio: async () => 'Launched',
+            getOpenWindows: async () => [win],
+            focusWindowAndSettle: async () => ({ focused: true }),
+            extractScreenText: async () => ({ text: '', lines: [], screenshotPath: '', screenshotUrl: '' }),
+            getUIElementTree: async () => [],
+            performMouseClick: async () => undefined,
+            performMouseScroll: async () => undefined
+        });
+        assert.strictEqual(ctrl.loadPlaybooks().stremio.preferredQuality, '1080p');
+        const updated = ctrl.saveStremioPreferences({ preferredQuality: '4k' });
+        assert.strictEqual(updated.preferredQuality, '4k');
+        assert.strictEqual(ctrl.loadPlaybooks().stremio.preferredQuality, '4k');
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
 });
 
 (async () => {

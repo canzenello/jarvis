@@ -208,8 +208,11 @@ export function detectTargetDesktopApp(text: string, knownAppKeys: string[]): st
     for (const app of candidates) {
         const escaped = app.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         if (new RegExp(`\\b${escaped}\\b`, 'i').test(lower)) {
-            return app === 'streamio' ? 'stremio' : app;
+            return /^(?:streamio|streami|stremi|stremo)$/i.test(app) ? 'stremio' : app;
         }
+    }
+    if (/\b(?:streami|stremi|stremo)\b/i.test(lower)) {
+        return 'stremio';
     }
 
     const navMatch = lower.match(/\b(?:navigate|control|inside|open\s+(?:in|something\s+in))\s+([a-z0-9_-]{3,24})\b/i);

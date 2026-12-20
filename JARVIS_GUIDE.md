@@ -12,6 +12,7 @@
 - `cli/reliabilityHelpers.ts` — ID-keyed `PendingConfirmationQueue` (5-minute TTL), thought-aware empty-response & runaway-reasoning detection (`hasUsableAssistantText`, `isRunawayReasoning`, `isEmptyModelResponse`, `isLikelyActionRequest`), and `resolveSynthesisFallbackText` (preserves short tool results without masking).
 - `cli/uiAutomation.ts` — Extracted Windows UI Automation, DPI-aware mouse click/scroll, WinRT OCR via `File.OpenRead` + `AsRandomAccessStream` (`extractScreenText`, `tryClickViaOcr`), window matching/focusing (`focusWindow`, `focusWindowAndSettle`, `getOpenWindows`), browser address-bar URL reader (`getActiveBrowserUrl`), resize-aware window coordinate re-anchoring (`adjustForWindowMovement`, storing `windowW`/`windowH`), `escapeSendKeysText`, and scoped input recording (`startInputRecording`, `summarizeRecentInput`).
 - `cli/spotifyController.ts` — Extracted Spotify Web API + desktop URI playback controller (`executeSpotifyPlay`, `executeSpotifyControl`, playback verification, Liked Songs playlist & random track, suggested songs queue, artist top-tracks fallback, and OAuth token refresh).
+- `cli/stremioController.ts` — End-to-end Stremio navigation & playbook controller (`playOnStremio`, `parseStremioIntent`, `pickBestMediaResultLine`, `pickBestStreamCandidate`, and `jarvis_playbooks.json` preferences for preferred provider/quality).
 - `cli/devTools.ts` — Workspace coding agent tool executors (`resolveWorkspacePath`, `executeViewFile`, `executeWriteToFile`, `executeReplaceFileContent`, `executeRunCommand` with danger confirmation staging, `executeGrepSearch`, `executeFindByName`, `executeListDir`).
 - `cli/memoryStore.ts` — Persistent user profile, action memories, learned rules, custom skills, implicit preference/project extraction (`extractImplicitLearnings`), and deterministic memory/song phrase matchers (`jarvis_action_memory.json`, `jarvis_skills.json`, `jarvis_rules.json`, `jarvis_user_profile.json`).
 - `cli/webSearch.ts` — Resilient multi-engine search (`searchWebMultiEngine` across Google News RSS, Brave with 429 cooldown, DuckDuckGo HTML, and off-topic-filtered Bing) plus webpage article link extraction (`extractKeyLinksFromHtml`).
@@ -55,7 +56,7 @@
 - `cli/jarvis_webhooks.json` — Saved custom webhook targets.
 - `cli/jarvis_contacts.json` — Saved email contact aliases.
 - `cli/jarvis_chats.json` *(gitignored)* — Multi-thread chat sessions (`activeId` + named threads), synced with `cli/jarvis_chat_history.json`.
-- `cli/jarvis_skills.json`, `cli/jarvis_rules.json`, `cli/jarvis_action_memory.json`, `cli/jarvis_user_profile.json`, `cli/jarvis_ui_elements.json` — Long-term memory, behavioral rules, custom skills, and UI click coordinates.
+- `cli/jarvis_skills.json`, `cli/jarvis_rules.json`, `cli/jarvis_action_memory.json`, `cli/jarvis_user_profile.json`, `cli/jarvis_ui_elements.json`, `cli/jarvis_playbooks.json` — Long-term memory, behavioral rules, custom skills, UI click coordinates, and per-app playbook preferences.
 
 ---
 
@@ -109,7 +110,11 @@
 11. **Desktop App Navigation, WinRT OCR Fix & Resize-Aware UI Clicks**:
    - Added `detectTargetDesktopApp` (in `cli/reliabilityHelpers.ts`) + `navigate`/`stremio` routing so follow-ups like `"can you navigate stremio for me"` → `"home alone"` keep `ui_automation` active, bypass `manage_applications` instant-return when navigating inside an app, and avoid `web_search`.
    - Fixed WinRT OCR (`extractScreenText` in `cli/uiAutomation.ts`) by switching from `StorageFile.GetFileFromPathAsync` (which threw `Access is denied` / rejected `\\`) to `System.IO.File.OpenRead` + `AsRandomAccessStream` and casting `[double]` for `[Math]::Round`, and increased `capture_screen` OCR targets from 35 to 80 lines.
-   - Made `adjustForWindowMovement` resize-aware (`windowW`/`windowH` tracking + `resized` flag) so maximized/resized apps re-verify via live WinRT OCR instead of clicking stale pre-resize coordinates, added `escapeSendKeysText` for `ui_type`, blocked duplicate `ui_click`/`click_element` loops per turn, and stopped persisting transient result/poster labels to `cli/jarvis_ui_elements.json`.
+   - Made `adjustForWindowMovement` resize-aware (`windowW`/`windowH` tracking + `resized` flag) so maximized/resized apps re-verify via live WinRT OCR instead of clicking stale pre-resize coordinates, focused background target windows before OCR in `tryClickViaOcr`, filtered full-window `[Pane]`/`[Window]`/`[Document]` containers via `isLargeContainerElement` so generic app words never click the window center, gated streaming-addon/provider names (`torrentio`, `debridsearch`, etc.) and quality tokens (`1080p`, `4k`, etc.) in `scoreElementNameMatch`, guarded `ui_click`/`performMouseClick` against missing/non-numeric coordinates and loose substring hijacking when explicit coordinates are passed, prevented `"ok"`/`"yes"` action approvals (`isActionApprovalFollowUp`) from being silenced by `isCasualAcknowledgment`, added `escapeSendKeysText` for `ui_type`, blocked duplicate `ui_click`/`click_element` loops per turn, and stopped persisting transient result/poster labels to `cli/jarvis_ui_elements.json`.
+12. **End-to-End `stremio_play` Playbook & Direct Natural-Language Routing**:
+   - Created `cli/stremioController.ts` (`stremio_play` tool in `media` & `ui_automation` groups) and direct intent handling (`parseStremioIntent`) so explicit requests (`"can you play spiderman on streamio"`) and implicit quality/context requests (`"play spiderman 2003 in 4k"`, `"play spiderman 2003 in 1080p"` without mentioning Spotify/YouTube) deterministically launch/focus Stremio, click the search bar, search the normalized title (`spiderman` ↔ `Spider-Man`), open the matching movie/show, verify & retry opening the `"All"` dropdown until the preferred provider (`Torrentio RD`) is selected (filtering out stream-row labels so fallback matching never clicks a 4K card prematurely), and scroll until a real matching quality stream is found and clicked.
+   - Added strict Torrentio quality-header gating (`Torrentio 4k`/`2160p` vs `Torrentio 1080p`/`720p`, including WinRT OCR `Torrenti04k` normalization and owning-card header scoping via `findOwningCardMinY` up to `240px` above so tall multi-line `4k` cards whose filenames mention `1080p` never match) so requesting `1080p` scrolls deeper (`9` notches, up to `16` scrolls default / `20` max) to `[RD+] Torrentio 1080p`, while requesting `4k` skips `Torrentio 1080p` entries mentioning `4K Remaster`.
+   - Added trainable Stremio preferences (`cli/jarvis_playbooks.json`) updatable via chat (`"prefer 4k on stremio"`, `"always use torrentio rd on stremio"`).
 
 ---
 
@@ -120,7 +125,7 @@
 | **email** | `check_emails`, `read_email`, `triage_inbox`, `draft_email`, `reply_email`, `send_email`, `manage_contacts` | Read Gmail/Hotmail/Outlook inboxes + PDF/DOCX attachments, triage unread mail, draft & confirm outgoing mail, save contact nicknames |
 | **browser** | `browser_open`, `browser_read`, `browser_click`, `browser_type`, `browser_key`, `browser_tabs` | Interactive Playwright control of open Chrome/Edge pages & tabs (`list`, `switch`, `new`, `close`) |
 | **spotify** | `spotify_play`, `spotify_control`, `list_spotify_playlists`, `set_volume`, `app_volume` | Play tracks/artists/liked songs/playlists/suggested/random music, control playback, Windows master & per-app volume |
-| **media** | `youtube_play`, `youtube_control`, `youtube_summarize` | Search & play YouTube videos, skip ads/pause/mute/fullscreen/next, extract full transcripts & captions |
+| **media** | `youtube_play`, `youtube_control`, `youtube_summarize`, `stremio_play` | Search & play YouTube videos, skip ads/pause/mute/fullscreen/next, extract full transcripts & captions, and automate Stremio movie/stream playback |
 | **web** | `read_web_page`, `open_url`, `news_digest`, `web_search` *(always-on)* | Search the web, open numbered results, extract active browser article text, fetch RSS/Atom news digest |
 | **ui_automation** | `click_element`, `ui_click`, `ui_type`, `list_windows`, `inspect_ui_elements`, `focus_window`, `send_hotkey`, `scroll`, `capture_screen`, `recall_recent_input` | Live screen capture/OCR, OS UI Automation clicking/typing, scrolling, hotkeys, teach-by-watching |
 | **productivity** | `set_reminder`, `list_reminders`, `cancel_reminder`, `read_clipboard`, `write_clipboard`, `clipboard_history`, `calendar_add`, `calendar_today`, `calendar_upcoming`, `calendar_delete`, `manage_todos`, `focus_timer`, `morning_briefing`, `search_knowledge_base`, `manage_triggers`, `news_digest` | Timers & daily recurring skills, persistent clipboard history, calendar CRUD + 7-day view, todos, Pomodoro focus timer, morning briefing, hybrid RAG search, automation triggers, RSS digest |
@@ -201,7 +206,7 @@ npm --prefix cli run build
 # Run ESLint across cli/*.ts
 npm --prefix cli run lint
 
-# Run unit test suite (currently 23 tests in cli/test.js)
+# Run unit test suite (currently 24 tests in cli/test.js)
 npm --prefix cli test
 
 # Start headless web server on http://localhost:3000
