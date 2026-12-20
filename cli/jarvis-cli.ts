@@ -2949,8 +2949,6 @@ async function executeWebSearch(args: any): Promise<string> {
             const preferredEngine = learning.search_preferences.browser_search?.engine || 'google';
             const browserUrl = getSearchUrlTemplate(preferredEngine).replace('{query}', encodeURIComponent(query));
             
-            const { exec } = require('child_process');
-            const { promisify } = require('util');
             const execPromise = promisify(exec);
             await execPromise(`start "" "${browserUrl}"`);
             
@@ -2959,8 +2957,6 @@ async function executeWebSearch(args: any): Promise<string> {
         
         // Also open the search in browser for convenience
         try {
-            const { exec } = require('child_process');
-            const { promisify } = require('util');
             const execPromise = promisify(exec);
             
             // Get user's preferred search engine from learning system
@@ -11248,9 +11244,7 @@ async function manageCICD(command?: string): Promise<string> {
 // Helper function for running shell commands
 async function runCommand(command: string, timeout: number = 10000): Promise<string> {
     return new Promise((resolve, reject) => {
-        const { exec } = require('child_process');
-        
-        const process = exec(command, { timeout }, (error: any, stdout: string, stderr: string) => {
+        const proc = exec(command, { timeout }, (error: any, stdout: string, stderr: string) => {
             if (error) {
                 reject(new Error(`Command failed: ${error.message}`));
                 return;
@@ -11266,7 +11260,7 @@ async function runCommand(command: string, timeout: number = 10000): Promise<str
         
         // Handle timeout
         setTimeout(() => {
-            process.kill('SIGTERM');
+            proc.kill('SIGTERM');
             reject(new Error(`Command timeout after ${timeout}ms`));
         }, timeout);
     });
@@ -13406,7 +13400,7 @@ async function executeHandlePersonalInfo(args: any): Promise<string> {
         const { type, input } = args;
         
         // Load user profile
-        let userProfile = loadUserProfile();
+        const userProfile = loadUserProfile();
 
         const userLower = input.toLowerCase();
 
@@ -16394,7 +16388,8 @@ function sanitizeLlmString(value: string): string {
 }
 
 async function executeRememberFact(args: any): Promise<string> {
-    let { topic, fact, category } = args;
+    const { category } = args;
+    let { topic, fact } = args;
     if (!topic || !fact) return "❌ Error: Topic and fact are required.";
 
     topic = sanitizeLlmString(topic);
@@ -16885,8 +16880,6 @@ async function executeBrowserSearch(args: any): Promise<string> {
         }
         
         // Use Windows start command to open in default browser
-        const { exec } = require('child_process');
-        const { promisify } = require('util');
         const execPromise = promisify(exec);
         await execPromise(`start "" "${searchUrl}"`);
         

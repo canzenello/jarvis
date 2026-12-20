@@ -61,7 +61,7 @@ export function safeJsonParse(rawText: string): any {
         return JSON.parse(rawText);
     } catch {}
 
-    let sanitized = rawText.replace(/[\u0000-\u001F\u007F-\u009F]/g, (match) => {
+    const sanitized = rawText.replace(/[\u0000-\u001F\u007F-\u009F]/g, (match) => {
         switch (match) {
             case '\n': return '\\n';
             case '\r': return '\\r';

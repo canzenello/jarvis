@@ -287,14 +287,14 @@ export function searchUserFiles(query: string, folder = 'all'): { matches: Array
 export async function extractDocumentBufferText(fileName: string, buffer: Buffer): Promise<string> {
     const ext = path.extname(fileName).toLowerCase();
     if (ext === '.pdf') {
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
         const pdfParse = require('pdf-parse');
         const parsed = await pdfParse(buffer);
         const text = String(parsed?.text || '').trim();
         return text || '(PDF contained no extractable text — it may be a scanned image PDF)';
     }
     if (ext === '.docx') {
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
         const mammoth = require('mammoth');
         const parsed = await mammoth.extractRawText({ buffer });
         const text = String(parsed?.value || '').trim();

@@ -9,5 +9,9 @@
   "stremio": "C:\\Users\\worka\\AppData\\Local\\Programs\\Stremio\\stremio-shell-ng.exe",
   "streamio": "C:\\Users\\worka\\AppData\\Local\\Programs\\Stremio\\stremio-shell-ng.exe",
   "cal": "calc",
-  "chrome": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+  "chrome": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "cmd": "cmd",
+  "powershell": "powershell",
+  "ninjatrader": "C:\\Program Files\\NinjaTrader 8\\bin\\NinjaTrader.exe",
+  "steam": "C:\\Program Files (x86)\\Steam\\steam.exe"
 }

@@ -8,7 +8,10 @@
 ## 1. Key Files & Architecture
 
 ### Backend Modules (`cli/`)
-- `cli/server.ts` — Main Express server (`http://localhost:3000`, mobile `/mobile`), tool schemas (`getToolDefinitions`), intent-scoped tool selection (`TOOL_GROUPS`, `GROUP_KEYWORDS`, Damerau-Levenshtein-1 typo fallback), tool dispatcher (`executeSingleToolCall`, `handleToolCalls`), SSE streaming (`/api/events`), turn abort support (`/api/chat/abort`), remote LAN token auth middleware, deterministic chat shortcuts, and consolidated 4s / 15s background tickers.
+- `cli/server.ts` — Main Express server (`http://localhost:3000`, mobile `/mobile`), tool schemas (`getToolDefinitions`), intent-scoped tool selection (`TOOL_GROUPS`, `GROUP_KEYWORDS`, Damerau-Levenshtein-1 typo fallback), tool dispatcher (`executeSingleToolCall`, `handleToolCalls`), SSE streaming (`/api/events`), turn abort + serialization (`abortAndAwaitActiveChatTurn`), `skipTts` support, remote LAN token auth middleware, deterministic chat shortcuts, and consolidated 4s / 15s background tickers.
+- `cli/reliabilityHelpers.ts` — ID-keyed `PendingConfirmationQueue` (5-minute TTL), thought-aware empty-response & runaway-reasoning detection (`hasUsableAssistantText`, `isRunawayReasoning`, `isEmptyModelResponse`, `isLikelyActionRequest`), and `resolveSynthesisFallbackText` (preserves short tool results without masking).
+- `cli/uiAutomation.ts` — Extracted Windows UI Automation, DPI-aware mouse click/scroll, WinRT OCR (`extractScreenText`, `tryClickViaOcr`), window matching/focusing (`focusWindow`, `focusWindowAndSettle`, `getOpenWindows`), browser address-bar URL reader (`getActiveBrowserUrl`), window-movement coordinate re-anchoring (`adjustForWindowMovement`), and scoped input recording (`startInputRecording`, `summarizeRecentInput`).
+- `cli/spotifyController.ts` — Extracted Spotify Web API + desktop URI playback controller (`executeSpotifyPlay`, `executeSpotifyControl`, playback verification, Liked Songs playlist & random track, suggested songs queue, artist top-tracks fallback, and OAuth token refresh).
 - `cli/devTools.ts` — Workspace coding agent tool executors (`resolveWorkspacePath`, `executeViewFile`, `executeWriteToFile`, `executeReplaceFileContent`, `executeRunCommand` with danger confirmation staging, `executeGrepSearch`, `executeFindByName`, `executeListDir`).
 - `cli/memoryStore.ts` — Persistent user profile, action memories, learned rules, custom skills, implicit preference/project extraction (`extractImplicitLearnings`), and deterministic memory/song phrase matchers (`jarvis_action_memory.json`, `jarvis_skills.json`, `jarvis_rules.json`, `jarvis_user_profile.json`).
 - `cli/webSearch.ts` — Resilient multi-engine search (`searchWebMultiEngine` across Google News RSS, Brave with 429 cooldown, DuckDuckGo HTML, and off-topic-filtered Bing) plus webpage article link extraction (`extractKeyLinksFromHtml`).
@@ -28,7 +31,7 @@
 - `cli/telegramBridge.ts` — Long-polling Telegram bot bridge gated by `telegram_bot_token` and `telegram_allowed_chat_id`.
 
 ### Frontend & Desktop Shell
-- `cli/public/index.html` — Web UI: safe HTML-escaped Markdown rendering with code Copy buttons, live LM Studio status pill + turn latency breakdown badges, in-flight **Cancel (`Escape`)** button (`/api/chat/abort`), slash-command autocomplete (`/` in text bar: `/briefing`, `/triage`, `/focus`, `/health`, `/git`, `/night`, `/coding`, `/news`, `/schedule`, `/kb`, `/triggers`, `/help`), WebAudio wake-word chime (`playWakeChime`) + phonetic wake matching (`jarves`/`jervis`/`jarvas`), dynamic `window.location.origin` API calls, optional voice barge-in (`voice_barge_in`), preloaded gapless `audio_chunk` playback, Brain inspector (with `📜 Activity Log` tab + Replay), Schedule/Todos/Focus modal, Clipboard History modal, Local Knowledge Base (`📚 Notes/KB`) modal, Automation Triggers (`⚡ Triggers`) modal, multi-chat thread switcher & `.md` export, inline rich interactive cards (Email Draft, Email-to-Calendar event suggestion, PC Health with process kill, Git Status with Run Tests/Diff, Spotify, File Search, Weather, Screenshot), Model & Persona switchers, Email alerts toggle, drag-and-drop & `📎` document upload, synced word-by-word TTS printing (`startSyncedPrint`), and `⚙️ Settings` modal (Piper voice, Whisper model, Mic/Speaker devices, VAD sensitivity, RSS feeds, Telegram & Mobile token).
+- `cli/public/index.html` — Web UI: safe HTML-escaped Markdown rendering with code Copy buttons, live LM Studio status pill + turn latency breakdown badges, in-flight **Cancel (`Escape`)** button (`/api/chat/abort`), slash-command autocomplete (`/` in text bar: `/briefing`, `/triage`, `/focus`, `/health`, `/git`, `/night`, `/coding`, `/news`, `/schedule`, `/kb`, `/triggers`, `/help`), WebAudio wake-word chime (`playWakeChime`) + phonetic wake matching (`jarves`/`jervis`/`jarvas`), dynamic `window.location.origin` API calls, optional voice barge-in (`voice_barge_in`), preloaded gapless `audio_chunk` playback, Brain inspector (with `📜 Activity Log` tab + Replay), Schedule/Todos/Focus modal, Clipboard History modal, Local Knowledge Base (`📚 Notes/KB`) modal, Automation Triggers (`⚡ Triggers`) modal, multi-chat thread switcher & `.md` export, inline rich interactive cards (ID-keyed Email Draft, Email-to-Calendar event suggestion, PC Health with process kill, Git Status with Run Tests/Diff, Spotify, File Search, Weather, Screenshot), Model & Persona switchers, Email alerts toggle, drag-and-drop & `📎` document upload, synced word-by-word TTS printing (`startSyncedPrint`), and `⚙️ Settings` modal (Piper voice, Whisper model, Mic/Speaker devices, VAD sensitivity, RSS feeds, Telegram & Mobile token, plus live **🩺 System Diagnostics** via `/api/health`).
 - `cli/public/mobile.html` — Token-authenticated mobile/LAN companion web UI (`/mobile`) with live SSE status, TTS voice toggle, quick actions, and file upload.
 - `cli/electron/main.js` — Electron desktop tray app: auto-starts/reuses `dist/server.js`, grants mic & screen permissions, runs `whisper.cpp` voice transcription (`jarvis-transcribe-clip`) with switchable Whisper models, registers global hotkeys `Ctrl+Shift+Space` (listen) and `Ctrl+Shift+J` (Spotlight Quick Command Bar with Up/Down history, mic dictation & TTS playback), Launch at Windows Login toggle, polls tray notifications, and renders the frameless bottom-right **Mini HUD** (`ensureHudWindow`).
 - `cli/electron/preload.js` — `window.jarvisTray` bridge (`setListening`, `setHudState`, `transcribeClip`, `listWhisperModels`, `setWhisperModel`, `onHotkeyListen`).
@@ -97,6 +100,12 @@
    - Extracted `cli/webSearch.ts` (Google News RSS, DuckDuckGo HTML, Brave with 429 cooldown, off-topic-filtered Bing, and `extractKeyLinksFromHtml`), stopped opening background browser tabs during `web_search`, and tracked `lastPageLinks` for follow-ups.
    - Fixed `manage_applications` + `open_url` so specifying a browser (`chrome`, `firefox`, `edge`, `brave`) launches that exact browser binary (`openUrlInSpecificBrowser`) instead of the OS default browser.
    - Added **Self-Correction & Recovery Mode**: tracks `recentToolHistory` and triggers on failure/wrong-target feedback (`"that didn't work"`, `"you opened something else"`, `"thats not chrome"`, `"figure it out"`), expands diagnostic tool groups (`ui_automation`, `dev`, `web`), blocks blindly repeating the failed tool call, and bypasses `instantReturnTools` so the LLM reasons and verifies the fix.
+10. **Reliability Hardening, Modularization, Diagnostics & Lint Cleanup**:
+   - Extracted `cli/reliabilityHelpers.ts`, `cli/uiAutomation.ts`, and `cli/spotifyController.ts` out of `cli/server.ts` (~1,220+ lines trimmed).
+   - Fixed empty/thought-only LLM misses (`"Operational, Sir."` fallback) with targeted one-shot tool/direct-answer retries and prevented failed turns from poisoning `chatHistory`; fixed `resolveSynthesisFallbackText` so short (`<= 50` char) tool outputs are never masked.
+   - Replaced the single global `pendingConfirmation` slot with ID-keyed `PendingConfirmationQueue` (`confirmId` on email draft cards and `POST /api/confirm-pending`).
+   - Serialized overlapping `/api/chat`, `/api/chats/:id/switch`, and `/api/clear` turns (`abortAndAwaitActiveChatTurn`), added `skipTts` support on `POST /api/chat`, and added live window context + automatic recovery screenshot attachment on `isRecoveryTurn` when `heavy_model` or Live Vision is active.
+   - Added `GET /api/health` diagnostics + **🩺 System Diagnostics** panel in `⚙️ Settings`, and resolved all ESLint errors across `cli/*.ts` (`npm --prefix cli run lint` clean).
 
 ---
 
@@ -151,9 +160,10 @@
 
 ## 5. HTTP API Routes (`cli/server.ts`)
 
-- `POST /api/chat` — Main chat/tool/voice endpoint (returns `{ text, audioUrl, cards, timing, ... }`)
+- `POST /api/chat` — Main chat/tool/voice endpoint (supports optional `skipTts`; returns `{ text, audioUrl, cards, timing, ... }`)
 - `POST /api/chat/abort` — Cancel the currently in-flight LLM / tool generation turn
-- `GET /api/status` — Discovery, watcher, pending-confirmation, and live LM Studio connection/model status (`lmConnected`, `lmModel`)
+- `GET /api/status` — Discovery, watcher, pending-confirmation queue (`hasPendingConfirmation`, `pendingConfirmationsCount`), and live LM Studio connection/model status (`lmConnected`, `lmModel`)
+- `GET /api/health` — Full integration diagnostics for LM Studio, Piper TTS, Whisper STT, Spotify OAuth, Google Calendar OAuth, Email accounts, and Home Assistant
 - `GET /api/events` — SSE stream (`status`, `tool`, `token`, `audio_chunk`, `notification`, `done`)
 - `GET /api/settings`, `POST /api/settings` — Read/update persisted configuration
 - `POST /api/upload-context` — Extract and load uploaded text/base64 `.pdf`/`.docx` document context
@@ -184,7 +194,10 @@
 # Compile TypeScript -> cli/dist/
 npm --prefix cli run build
 
-# Run unit test suite (currently 21 tests in cli/test.js)
+# Run ESLint across cli/*.ts
+npm --prefix cli run lint
+
+# Run unit test suite (currently 23 tests in cli/test.js)
 npm --prefix cli test
 
 # Start headless web server on http://localhost:3000

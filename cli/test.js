@@ -607,7 +607,14 @@ test('compiled server.js, piperTts.js & UI hooks presence', () => {
         'openUrlInSpecificBrowser',
         'resolveBrowserExecutable',
         'SELF-CORRECTION & RECOVERY MODE',
-        'recentToolHistory'
+        'recentToolHistory',
+        'pendingConfirmationQueue',
+        'EMPTY_MODEL_FALLBACK_REPLY',
+        'resolveSynthesisFallbackText',
+        '/api/health',
+        'abortAndAwaitActiveChatTurn',
+        'skipTts',
+        'shouldAttachRecoveryVision'
     ]) {
         assert.ok(serverJs.includes(sym), `server.js missing ${sym}`);
     }
@@ -648,11 +655,151 @@ test('compiled server.js, piperTts.js & UI hooks presence', () => {
         html.includes('playWakeChime') &&
         html.includes('SLASH_COMMANDS') &&
         html.includes('slash-menu') &&
-        html.includes('addEmailEventToCalendar')
+        html.includes('addEmailEventToCalendar') &&
+        html.includes('confirmId') &&
+        html.includes('runDiagnosticsCheck') &&
+        html.includes('settings-health-output')
     );
     assert.ok(mobileHtml.includes('/api/events') && mobileHtml.includes('/api/upload-context') && mobileHtml.includes('toggleVoice'));
     assert.ok(preload.includes('onHotkeyListen') && preload.includes('setHudState') && preload.includes('listWhisperModels'));
     assert.ok(mainJs.includes('globalShortcut') && mainJs.includes('Notification') && mainJs.includes('ensureHudWindow') && mainJs.includes('toggleSpotlightWindow') && mainJs.includes('setLoginItemSettings'));
+});
+
+test('reliabilityHelpers: ID-keyed confirmation queue & fallback recovery', () => {
+    const {
+        PendingConfirmationQueue,
+        resolveSynthesisFallbackText,
+        isRunawayReasoning,
+        isEmptyModelResponse,
+        hasUsableAssistantText,
+        stripPrivateThought,
+        isLikelyActionRequest
+    } = require('./dist/reliabilityHelpers');
+
+    const q = new PendingConfirmationQueue(5000, 10);
+    const t0 = 10000;
+    const emailConf = q.stage({
+        kind: 'email',
+        summary: 'Email Bob',
+        draft: { to: 'bob@example.com', subject: 'Hi', body: 'Hello' }
+    }, t0);
+    const procConf = q.stage({
+        kind: 'process',
+        summary: 'Kill notepad.exe',
+        processTarget: 'notepad.exe'
+    }, t0 + 100);
+
+    assert.strictEqual(q.count(t0 + 200), 2);
+    // Consuming an unknown ID must not consume a different queued confirmation.
+    assert.strictEqual(q.consume('conf_nonexistent', t0 + 200), null);
+    assert.strictEqual(q.count(t0 + 200), 2);
+
+    // Consuming by specific ID removes only that item.
+    const consumedEmail = q.consume(emailConf.id, t0 + 300);
+    assert.strictEqual(consumedEmail?.id, emailConf.id);
+    assert.strictEqual(q.count(t0 + 300), 1);
+    assert.strictEqual(q.getLatest(t0 + 300)?.id, procConf.id);
+
+    // Re-consuming the already handled ID returns null without touching procConf.
+    assert.strictEqual(q.consume(emailConf.id, t0 + 300), null);
+    assert.strictEqual(q.count(t0 + 300), 1);
+
+    // Consuming without ID takes the latest remaining item.
+    assert.strictEqual(q.consume(undefined, t0 + 400)?.id, procConf.id);
+    assert.strictEqual(q.hasPending(t0 + 400), false);
+
+    // Expired confirmations are pruned automatically.
+    const expiring = q.stage({ kind: 'power', summary: 'Sleep', powerAction: 'sleep' }, t0);
+    assert.strictEqual(q.consume(expiring.id, t0 + 6000), null);
+
+    // removeMatchingEmail removes staged email without touching other confirmations.
+    q.stage({ kind: 'email', summary: 'Email Alice', draft: { to: 'alice@example.com', subject: 'Test', body: 'Hey' } }, t0);
+    q.stage({ kind: 'process', summary: 'Kill calc', processTarget: 'calc.exe' }, t0);
+    q.removeMatchingEmail('ALICE@example.com', 'test', t0 + 10);
+    assert.strictEqual(q.count(t0 + 10), 1);
+    assert.strictEqual(q.getLatest(t0 + 10)?.kind, 'process');
+
+    // Short tool outputs must never be masked behind "Executed ... successfully, Sir."
+    assert.strictEqual(
+        resolveSynthesisFallbackText('', [{ name: 'web_search', result: '12°C, Cloudy in Vancouver.' }]),
+        '12°C, Cloudy in Vancouver.'
+    );
+    assert.strictEqual(
+        resolveSynthesisFallbackText('  It is 12°C in Vancouver.  ', [{ name: 'web_search', result: 'raw' }]),
+        'It is 12°C in Vancouver.'
+    );
+    assert.strictEqual(
+        resolveSynthesisFallbackText('', [{ name: 'spotify_control', result: '   ' }]),
+        'Executed spotify_control successfully, Sir.'
+    );
+
+    // Thought-only / empty responses are detected even when finish_reason is 'stop' or 'length'.
+    assert.strictEqual(stripPrivateThought('<think>checking spotify</think>'), '');
+    assert.strictEqual(hasUsableAssistantText({ content: '<think>reasoning only</think>' }), false);
+    assert.strictEqual(isRunawayReasoning('length', { content: '<think>truncated</think>' }), true);
+    assert.strictEqual(isEmptyModelResponse({ content: '<think>hidden</think>' }), true);
+    assert.strictEqual(isEmptyModelResponse({ content: 'Playing Tupac now, Sir.' }), false);
+    assert.strictEqual(isEmptyModelResponse({ content: '', tool_calls: [{ function: { name: 'spotify_play' } }] }), false);
+    assert.strictEqual(isLikelyActionRequest('play some Tupac', 1), true);
+    assert.strictEqual(isLikelyActionRequest('tell me a joke', 0), false);
+});
+
+test('uiAutomation & spotifyController: pure helpers and controller init', () => {
+    const {
+        toSendKeysCombo,
+        normalizeTitleForMatch,
+        scoreElementNameMatch,
+        adjustForWindowMovement,
+        findWindowContainingPoint,
+        resolveWindowHint,
+        createUiAutomationController
+    } = require('./dist/uiAutomation');
+    const {
+        toSpotifyUriComponent,
+        createSpotifyController
+    } = require('./dist/spotifyController');
+
+    assert.strictEqual(toSendKeysCombo('ctrl+shift+tab'), '^+{TAB}');
+    assert.strictEqual(toSendKeysCombo('win+d'), '');
+    assert.strictEqual(normalizeTitleForMatch('Blog \u2010 Mozilla   Firefox'), 'Blog - Mozilla Firefox');
+    assert.ok(scoreElementNameMatch('Search', 'search bar') > scoreElementNameMatch('Address and search bar', 'search bar'));
+
+    const windows = [
+        { title: 'Left App', process: 'left', x: 0, y: 0, w: 600, h: 800, minimized: false, foreground: false },
+        { title: 'Right App', process: 'right', x: 800, y: 0, w: 600, h: 800, minimized: false, foreground: true }
+    ];
+    assert.strictEqual(resolveWindowHint('left', windows)?.title, 'Left App');
+    assert.strictEqual(resolveWindowHint('right', windows)?.title, 'Right App');
+    assert.strictEqual(findWindowContainingPoint(900, 100, windows)?.title, 'Right App');
+    assert.deepStrictEqual(
+        adjustForWindowMovement({ x: 150, y: 250, windowTitle: 'Right App', windowX: 600, windowY: 0 }, windows),
+        { x: 350, y: 250 }
+    );
+
+    const uiCtrl = createUiAutomationController({
+        baseDir: __dirname,
+        audioDir: path.join(__dirname, 'public', 'audio'),
+        safeJsonParse: (s) => JSON.parse(s),
+        isDissatisfactionQuery: () => false
+    });
+    assert.strictEqual(typeof uiCtrl.executeClickElement, 'function');
+    assert.deepStrictEqual(uiCtrl.getInputRecordingStatus(), { active: false, targetApp: '', eventCount: 0 });
+
+    assert.strictEqual(toSpotifyUriComponent("Don't Stop"), 'Don%27t%20Stop');
+    const spCtrl = createSpotifyController({
+        port: 3000,
+        authFilePath: path.join(__dirname, 'nonexistent_spotify_auth.json'),
+        loadConfig: () => ({}),
+        loadAppPaths: () => ({}),
+        isRestrictedWindowsAppsPath: () => false,
+        safeJsonParse: (s) => JSON.parse(s),
+        getOpenWindows: async () => [],
+        focusWindow: async () => ({ focused: false }),
+        tryClickViaOcr: async () => null,
+        getActionMemories: () => []
+    });
+    assert.strictEqual(spCtrl.isSpotifyUserConnected(), false);
+    assert.strictEqual(spCtrl.getSpotifyRedirectUri(), 'http://127.0.0.1:3000/spotify/callback');
 });
 
 (async () => {

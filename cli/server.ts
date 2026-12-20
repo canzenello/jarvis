@@ -4,14 +4,13 @@ import fetch from 'node-fetch';
 import axios from 'axios';
 import * as cheerio from 'cheerio';
 import * as path from 'path';
-import { exec, execFile, spawn, ChildProcess } from 'child_process';
+import { exec, execFile } from 'child_process';
 import { promisify } from 'util';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as crypto from 'crypto';
 import { ImapFlow } from 'imapflow';
 import chalk from 'chalk';
-import screenshot from 'screenshot-desktop';
 import { glob } from 'glob';
 import {
     IEmailAccountConfig,
@@ -204,8 +203,29 @@ import {
     getTelegramBridgeStatus
 } from './telegramBridge';
 import {
+    IPendingConfirmation,
+    PendingConfirmationQueue,
+    EMPTY_MODEL_FALLBACK_REPLY,
+    stripPrivateThought,
+    hasUsableAssistantText,
+    isRunawayReasoning,
+    resolveSynthesisFallbackText,
+    isLikelyActionRequest
+} from './reliabilityHelpers';
+import {
+    APP_PROCESS_NAMES,
+    IOpenWindow,
+    IOcrLine,
+    toSendKeysCombo,
+    adjustForWindowMovement,
+    findWindowContainingPoint,
+    createUiAutomationController
+} from './uiAutomation';
+import { createSpotifyController } from './spotifyController';
+import {
     generatePiperSpeech,
     listPiperVoices,
+    getPiperDir,
     stopPiperWorker
 } from './piperTts';
 import {
@@ -219,15 +239,6 @@ import {
 } from './auditAndPersonas';
 
 const execPromise = promisify(exec);
-// exec() always goes through cmd.exe on Windows, which re-tokenizes the whole
-// command string — a single-quoted argument containing " - " (near-universal in
-// real window titles, e.g. "Page Title - Browser Name") gets its quoting broken
-// by the cmd.exe/powershell.exe -File argument-parsing boundary, silently
-// corrupting -WindowTitle into garbage and making inspect_ui_elements/
-// focus_window/click_element fail as if the window had no accessibility tree at
-// all. execFile passes an argv array straight through with no shell involved, so
-// there's nothing to re-tokenize. Use this for any PowerShell call carrying a
-// dynamic, human-authored string (window titles, etc.).
 const execFilePromise = promisify(execFile);
 const app = express();
 const PORT = 3000;
@@ -235,6 +246,8 @@ const WORKSPACE_ROOT = path.resolve(__dirname, '..');
 const publicDir = fs.existsSync(path.join(__dirname, 'public'))
     ? path.join(__dirname, 'public')
     : path.join(__dirname, '..', 'public');
+const audioDir = path.join(publicDir, 'audio');
+if (!fs.existsSync(audioDir)) fs.mkdirSync(audioDir, { recursive: true });
 
 // --- CONFIGURATION AND TYPES ---
 
@@ -282,7 +295,7 @@ interface IConfig {
 
 interface IRichCards {
     pcHealth?: IPcHealthStats | undefined;
-    emailDraft?: { to: string; subject: string; body: string; account?: string | undefined } | undefined;
+    emailDraft?: { confirmId?: string | undefined; to: string; subject: string; body: string; account?: string | undefined } | undefined;
     emailEvent?: { title: string; when: string; account?: string | undefined } | undefined;
     spotify?: { title: string; artist?: string | undefined; actionLabel?: string | undefined } | undefined;
     fileSearch?: { query: string; matches: Array<{ name: string; path: string; sizeKB: number }> } | undefined;
@@ -300,25 +313,6 @@ interface IChatSession {
 interface IChatSessionsStore {
     activeId: string;
     sessions: Record<string, IChatSession>;
-}
-
-interface IOcrLine {
-    text: string;
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-}
-
-interface IPendingConfirmation {
-    kind: 'email' | 'command' | 'power' | 'process';
-    summary: string;
-    draft?: IDraftEmailPayload | undefined;
-    command?: string | undefined;
-    cwd?: string | undefined;
-    powerAction?: PowerAction | undefined;
-    processTarget?: string | number | undefined;
-    createdAt: number;
 }
 
 interface INotificationItem {
@@ -383,7 +377,7 @@ function loadChatSessionsStore(): IChatSessionsStore {
     return { activeId: initial.id, sessions: { [initial.id]: initial } };
 }
 
-let chatSessionsStore: IChatSessionsStore = loadChatSessionsStore();
+const chatSessionsStore: IChatSessionsStore = loadChatSessionsStore();
 
 function loadChatHistory(): IMessage[] {
     const active = chatSessionsStore.sessions[chatSessionsStore.activeId];
@@ -410,27 +404,11 @@ function saveChatHistory(): void {
 // used to silently wipe this, which is why JARVIS would claim "this is the start
 // of our conversation" even mid-session.
 let chatHistory: IMessage[] = loadChatHistory();
-let lastSpotifyQuery = '';
-let lastPlayedPlaylist: {
-    id: string;
-    name: string;
-    genre: string;
-    firstTrackTitle?: string;
-    timestamp: number;
-} | null = null;
-let lastUIClickAttempt: { name: string; x: number; y: number; timestamp: number } | null = null;
 // Tracks the app the user most recently launched or switched to, so a bare
 // follow-up like "search for X" (with no other app/website named) can be routed
-// INTO that app instead of defaulting to a web search — observed live: right
-// after "Launched streamio from memory, Sir.", the user said "Search for
-// inception" and the model called web_search anyway, even though the chat
-// history plainly showed Stremio had just been opened. Relying on the model to
-// infer that connection from conversation history alone wasn't reliable enough;
-// this makes it an explicit, current fact in the prompt instead.
+// INTO that app instead of defaulting to a web search.
 let lastFocusedApp: { name: string; timestamp: number } | null = null;
-let lastOcrLines: IOcrLine[] = [];
-let lastOcrTimestamp = 0;
-let pendingConfirmation: IPendingConfirmation | null = null;
+const pendingConfirmationQueue = new PendingConfirmationQueue();
 let lastUploadedDocument: { name: string; content: string; uploadedAt: number } | null = null;
 let emailWatcherEnabled = false;
 let emailWatcherTimer: NodeJS.Timeout | null = null;
@@ -462,20 +440,86 @@ interface IRecentToolRecord {
 }
 
 let actionMemories: IActionMemoryEntry[] = [];
-let learnedSkills: ILearnedSkill[] = [];
-let learnedRules: ILearnedRule[] = [];
-let userProfile: IUserProfile = {};
+const learnedSkills: ILearnedSkill[] = [];
+const learnedRules: ILearnedRule[] = [];
+const userProfile: IUserProfile = {};
 let lastSuccessfulAction: IActionMemoryEntry | null = null;
 let recentToolHistory: IRecentToolRecord[] = [];
 const MAX_RECENT_TOOL_HISTORY = 10;
 let activeChatAbortController: AbortController | null = null;
+let activeChatTurnPromise: Promise<void> = Promise.resolve();
+
+async function abortAndAwaitActiveChatTurn(): Promise<void> {
+    if (activeChatAbortController) {
+        try {
+            activeChatAbortController.abort();
+        } catch {
+            // Ignore abort error from already-finished turn.
+        }
+    }
+    await activeChatTurnPromise.catch(() => undefined);
+}
+
+async function maybeSpeakReply(text: string, skipTts: boolean): Promise<string | null> {
+    if (skipTts) return null;
+    const audioFile = `response_${Date.now()}.wav`;
+    const audioPath = path.join(audioDir, audioFile);
+    await generateSpeech(text, audioPath);
+    return `/audio/${audioFile}`;
+}
+
+async function sendChatShortcutReply(
+    res: express.Response,
+    userInput: string,
+    replyText: string,
+    skipTts: boolean,
+    opts?: {
+        persist?: boolean | undefined;
+        screenshotUrl?: string | null | undefined;
+        screenshotPath?: string | null | undefined;
+        cards?: IRichCards | null | undefined;
+        extra?: Record<string, any> | undefined;
+    }
+): Promise<void> {
+    if (opts?.persist !== false) {
+        chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: replyText });
+        pruneChatHistory();
+    }
+    const audioUrl = await maybeSpeakReply(replyText, skipTts);
+    res.json({
+        text: replyText,
+        audioUrl,
+        screenshotUrl: opts?.screenshotUrl ?? null,
+        screenshotPath: opts?.screenshotPath ?? null,
+        weatherCard: null,
+        ...(opts?.cards ? { cards: opts.cards } : {}),
+        recording: isInputRecordingActive(),
+        ...(opts?.extra || {})
+    });
+}
 
 function isAbortError(err: any): boolean {
     return Boolean(err && (err.name === 'AbortError' || /abort/i.test(String(err.message || ''))));
 }
 
 function stageCommandConfirmation(pending: { kind: 'command'; summary: string; command: string; cwd: string; createdAt: number }): void {
-    pendingConfirmation = pending;
+    pendingConfirmationQueue.stage(pending);
+}
+
+async function executePendingConfirmationItem(current: IPendingConfirmation, config: IConfig): Promise<string> {
+    if (current.kind === 'email' && current.draft) {
+        return await sendEmailViaSmtp(config, current.draft);
+    }
+    if (current.kind === 'command' && current.command) {
+        return await executeRunCommand(WORKSPACE_ROOT, { command: current.command, cwd: current.cwd, confirm: true }, stageCommandConfirmation);
+    }
+    if (current.kind === 'power' && current.powerAction) {
+        return await executePowerControl(current.powerAction);
+    }
+    if (current.kind === 'process' && current.processTarget !== undefined) {
+        return await killProcessSafe(current.processTarget);
+    }
+    return 'Nothing pending to confirm, Sir.';
 }
 
 function getMemoryStoreState(): IMemoryStoreState {
@@ -628,636 +672,59 @@ function saveConfig(updated: IConfig): void {
 // learned click coordinates in jarvis_ui_elements.json ended up stuck in dist/
 // instead of the repo root.
 const APP_PATHS_FILE = path.join(BASE_DIR, 'jarvis_app_paths.json');
-const UI_ELEMENTS_FILE = path.join(BASE_DIR, 'jarvis_ui_elements.json');
 
-interface IKnownUIElement {
-    x: number;
-    y: number;
-    app?: string | undefined;
-    windowTitle?: string | undefined;
-    // The window's OWN top-left corner at the moment this position was learned —
-    // this is what lets a remembered click survive the window being moved (see
-    // adjustForWindowMovement): re-derive from how far the window itself has
-    // shifted, rather than trusting a screen coordinate that goes stale the
-    // instant someone drags the window.
-    windowX?: number | undefined;
-    windowY?: number | undefined;
-}
+const uiCtrl = createUiAutomationController({
+    baseDir: BASE_DIR,
+    audioDir,
+    safeJsonParse: (raw) => safeJsonParse(raw),
+    isDissatisfactionQuery: (query) => isDissatisfactionQuery(query)
+});
 
-function loadUIElements(): Record<string, IKnownUIElement> {
-    if (fs.existsSync(UI_ELEMENTS_FILE)) {
-        try { return JSON.parse(fs.readFileSync(UI_ELEMENTS_FILE, 'utf-8')); }
-        catch (e) { return {}; }
-    }
-    return {};
-}
+const {
+    loadUIElements,
+    saveUIElement,
+    focusWindow,
+    focusWindowAndSettle,
+    getOpenWindows,
+    getCursorPosition,
+    performMouseClick,
+    performMouseScroll,
+    getUIElementTree,
+    getActiveBrowserUrl,
+    extractScreenText,
+    tryClickViaOcr,
+    executeClickElement,
+    isInputRecordingActive,
+    startInputRecording,
+    stopInputRecording,
+    summarizeRecentInput
+} = uiCtrl;
 
-function saveUIElement(name: string, x: number, y: number, app?: string | undefined, windowTitle?: string | undefined, windowX?: number | undefined, windowY?: number | undefined) {
-    const elements = loadUIElements();
-    elements[name.toLowerCase()] = { x, y, app, windowTitle, windowX, windowY };
-    fs.writeFileSync(UI_ELEMENTS_FILE, JSON.stringify(elements, null, 2));
-}
+const spotifyCtrl = createSpotifyController({
+    port: PORT,
+    authFilePath: SPOTIFY_USER_AUTH_FILE,
+    loadConfig: () => loadConfig(),
+    loadAppPaths: () => loadAppPaths(),
+    isRestrictedWindowsAppsPath: (p) => isRestrictedWindowsAppsPath(p),
+    safeJsonParse: (raw) => safeJsonParse(raw),
+    getOpenWindows: () => getOpenWindows(),
+    focusWindow: (windowTitle, processName) => focusWindow(windowTitle, processName),
+    tryClickViaOcr: (desc, win, windows, key, isShort) => tryClickViaOcr(desc, win, windows, key, isShort),
+    getActionMemories: () => actionMemories
+});
 
-// A remembered element is anchored to where its window WAS when learned. If the
-// window has since moved (dragged elsewhere, snapped to a different half of the
-// screen), the element moved with it by the exact same amount — re-deriving from
-// the window's CURRENT position keeps the click correct with no fresh
-// accessibility-tree query needed, as long as the window's internal layout
-// itself hasn't also changed (e.g. resized narrow enough to reflow the toolbar).
-function adjustForWindowMovement(known: IKnownUIElement, windows: IOpenWindow[]): { x: number; y: number } {
-    if (known.windowX === undefined || known.windowY === undefined || !known.windowTitle) {
-        return { x: known.x, y: known.y };
-    }
-    const title = known.windowTitle.toLowerCase();
-    const current = windows.find(w => !w.minimized && w.x !== null &&
-        (w.title.toLowerCase().includes(title) || title.includes(w.title.toLowerCase())));
-    if (!current || current.x === null || current.y === null) {
-        return { x: known.x, y: known.y };
-    }
-    return { x: known.x + (current.x - known.windowX), y: known.y + (current.y - known.windowY) };
-}
-
-// Which open window (if any) a point falls inside — used to record windowX/windowY
-// automatically even when the caller didn't explicitly name a window, so future
-// clicks can still be adjusted if that window moves.
-function findWindowContainingPoint(x: number, y: number, windows: IOpenWindow[]): IOpenWindow | null {
-    return windows.find(w => !w.minimized && w.x !== null && w.y !== null && w.w !== null && w.h !== null
-        && x >= w.x! && x <= w.x! + w.w! && y >= w.y! && y <= w.y! + w.h!) || null;
-}
-
-interface IUIAutomationElement {
-    name: string;
-    type: string;
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-}
-
-interface IOpenWindow {
-    title: string;
-    process: string;
-    x: number | null;
-    y: number | null;
-    w: number | null;
-    h: number | null;
-    minimized: boolean;
-    foreground: boolean;
-}
-
-// Enumerates every visible top-level window (including the taskbar) with its real
-// screen position — this is what lets the model resolve "the left browser" or
-// "what do I have open" instead of only ever seeing the foreground window.
-// Restores (if minimized) and brings a specific window to the foreground — what
-// "open the Spotify window" should do when it's already running, and what any
-// "switch to X" request needs generally. See scripts/focus-window.ps1 for why this
-// needs the AttachThreadInput trick rather than a plain SetForegroundWindow call.
-async function focusWindow(windowTitle?: string, processName?: string): Promise<{ focused: boolean; title?: string }> {
-    const scriptPath = path.join(BASE_DIR, 'scripts', 'focus-window.ps1');
-    try {
-        const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath];
-        if (windowTitle) args.push('-WindowTitle', windowTitle);
-        if (processName) args.push('-ProcessName', processName);
-        const { stdout } = await execFilePromise('powershell', args, { windowsHide: true, timeout: 10000 });
-        const parsed = safeJsonParse(stdout.trim());
-        return parsed && typeof parsed === 'object' ? parsed : { focused: false };
-    } catch (e: any) {
-        console.error(chalk.red(`[Focus Window]: query failed: ${e.message}`));
-        return { focused: false };
-    }
-}
-
-// SetForegroundWindow returning success only means Windows has RECORDED the new
-// foreground window — it doesn't mean DWM has finished repainting it on screen
-// yet, especially when the window was previously fully obscured behind another
-// (observed: a click immediately after focusing Firefox away from a full-screen
-// VS Code window landed on nothing — no navigation — even though the coordinate,
-// DPI-awareness, and focus call were all independently verified correct; a clean
-// manual replication with natural delays between each step worked every time).
-// A short settle delay after focusing, before the click fires, is the standard
-// fix for this class of UI-automation race.
-async function focusWindowAndSettle(windowTitle?: string, processName?: string): Promise<{ focused: boolean; title?: string }> {
-    const result = await focusWindow(windowTitle, processName);
-    if (result.focused) await new Promise((r) => setTimeout(r, 250));
-    return result;
-}
-
-// Translates a friendly combo like "ctrl+shift+tab" into WScript.Shell SendKeys
-// syntax ("^+{TAB}"). SendKeys has no way to express the Windows key, so Win+*
-// combos aren't supported here — use focus_window for switching apps instead of
-// trying to emulate Alt+Tab/Win+Tab, which SendKeys can't drive reliably anyway.
-const SENDKEYS_MODIFIERS: Record<string, string> = { ctrl: '^', control: '^', shift: '+', alt: '%' };
-const SENDKEYS_NAMED_KEYS: Record<string, string> = {
-    tab: '{TAB}', enter: '{ENTER}', escape: '{ESC}', esc: '{ESC}', backspace: '{BACKSPACE}',
-    delete: '{DELETE}', del: '{DELETE}', home: '{HOME}', end: '{END}', pageup: '{PGUP}', pagedown: '{PGDN}',
-    left: '{LEFT}', right: '{RIGHT}', up: '{UP}', down: '{DOWN}', space: ' ', insert: '{INSERT}',
-    f1: '{F1}', f2: '{F2}', f3: '{F3}', f4: '{F4}', f5: '{F5}', f6: '{F6}',
-    f7: '{F7}', f8: '{F8}', f9: '{F9}', f10: '{F10}', f11: '{F11}', f12: '{F12}'
-};
-function toSendKeysCombo(combo: string): string {
-    const parts = combo.toLowerCase().split('+').map(p => p.trim()).filter(Boolean);
-    if (parts.length === 0) return '';
-    const key = parts.pop()!;
-    if (key === 'win' || key === 'windows' || parts.includes('win') || parts.includes('windows')) return '';
-    const modifiers = parts.map(p => SENDKEYS_MODIFIERS[p] || '').join('');
-    const keyToken = SENDKEYS_NAMED_KEYS[key] || (key.length === 1 ? key : '');
-    return keyToken ? modifiers + keyToken : '';
-}
-
-const APP_PROCESS_NAMES: Record<string, string> = {
-    'calculator': 'CalculatorApp', 'notepad': 'notepad', 'chrome': 'chrome',
-    'firefox': 'firefox', 'edge': 'msedge', 'spotify': 'Spotify',
-    'discord': 'Discord', 'vscode': 'Code', 'code': 'Code', 'hwinfo': 'HWiNFO64',
-    'stremio': 'stremio-shell-ng'
-};
-
-async function getOpenWindows(): Promise<IOpenWindow[]> {
-    const scriptPath = path.join(BASE_DIR, 'scripts', 'list-windows.ps1');
-    try {
-        const { stdout } = await execPromise(
-            `powershell -NoProfile -ExecutionPolicy Bypass -File "${scriptPath}"`,
-            { windowsHide: true, timeout: 15000 }
-        );
-        const parsed = safeJsonParse(stdout.trim());
-        return Array.isArray(parsed) ? parsed : [];
-    } catch (e: any) {
-        console.error(chalk.red(`[Window List]: query failed: ${e.message}`));
-        return [];
-    }
-}
-
-// Queries the real Windows accessibility tree instead of making the model guess
-// pixel coordinates from a screenshot. Chromium/CEF-based apps (Spotify, most
-// Electron apps) often expose a sparse or empty tree unless accessibility mode is
-// on — that's a genuine platform limitation, not a bug, so an empty result here
-// means "fall back to teaching the position via the screenshot," not "retry harder."
-// SetProcessDPIAware MUST run before touching Cursor.Position (or GetWindowRect,
-// see list-windows.ps1) in a plain 'powershell.exe' invocation — without it, the
-// process is DPI-unaware and Windows silently virtualizes every coordinate it
-// reads or sets down to a "logical" desktop size, while UI Automation (see
-// get-ui-elements.ps1) and real screenshots always report true physical pixels.
-// On this machine's 125%-scaled display that mismatch meant every click landed
-// exactly 1.25x away from where UI Automation said the target was — confirmed by
-// clicking a coordinate straight from get-ui-elements.ps1 and watching it miss,
-// then clicking (coordinate / 1.25) and watching it land perfectly on a Firefox
-// bookmark. This one-liner is the fix, not anything about window/element
-// resolution (which was already correct).
-const DPI_AWARE_PS_PREFIX = `Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();' -Name JarvisDpi -Namespace Win32Dpi; [Win32Dpi.JarvisDpi]::SetProcessDPIAware() | Out-Null; `;
-
-async function getCursorPosition(): Promise<{ x: number; y: number }> {
-    try {
-        // execFile, not exec — see the comment on execFilePromise's declaration.
-        // exec() routes through cmd.exe, which re-tokenizes this whole quote-heavy
-        // script and can silently mangle it; execFile hands the script to
-        // powershell.exe as a single argv element with no shell involved.
-        const script = `${DPI_AWARE_PS_PREFIX}Add-Type -AssemblyName System.Windows.Forms; $p = [System.Windows.Forms.Cursor]::Position; Write-Output "$($p.X),$($p.Y)"`;
-        const { stdout } = await execFilePromise('powershell', ['-NoProfile', '-Command', script], { windowsHide: true });
-        const [x, y] = stdout.trim().split(',').map(Number);
-        return { x: x || 0, y: y || 0 };
-    } catch (e) {
-        return { x: 0, y: 0 };
-    }
-}
-
-// Shared by ui_click and click_element so there's exactly one place that actually
-// moves the mouse and clicks.
-async function performMouseClick(x: number, y: number): Promise<void> {
-    // A zero-delay mouse_event down immediately followed by up was observed to
-    // silently fail to register as a click in Firefox specifically — coordinate,
-    // DPI-awareness, and window focus all independently verified correct, and a
-    // manual replication of this exact script but with a 50ms gap between down
-    // and up worked every time, while the instant down/up version never did.
-    // Give every click a real (if tiny) press duration instead of an instantaneous
-    // down+up, matching how an actual physical click behaves.
-    //
-    // execFile, not exec (see execFilePromise's declaration comment) — this script
-    // is dense with nested single/double quotes (Add-Type's DllImport signature,
-    // New-Object, etc.), exactly the shape that exec()'s cmd.exe re-tokenization
-    // silently corrupts. Passed as one argv element via execFile, none of that
-    // quoting needs escaping for a shell at all — PowerShell parses it directly.
-    const script = `${DPI_AWARE_PS_PREFIX}[Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${x}, ${y}); Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(int dwFlags, int dx, int dy, int cButtons, int dwExtraInfo);' -Name "Win32MouseEvent" -Namespace "Win32" -PassThru; [Win32.Win32MouseEvent]::mouse_event(0x0002, 0, 0, 0, 0); Start-Sleep -Milliseconds 50; [Win32.Win32MouseEvent]::mouse_event(0x0004, 0, 0, 0, 0);`;
-    await execFilePromise('powershell', ['-NoProfile', '-Command', script], { windowsHide: true });
-}
-
-// Mouse wheel scroll, reusing performMouseClick's DPI-aware cursor-positioning approach.
-// Scrolling follows whatever's under the CURSOR, not keyboard focus, so this always moves the
-// cursor to (x, y) first — critical for scrolling a nested scrollable panel (like a sources
-// list inside a larger page) rather than whatever the outer page happens to do on wheel input.
-// 0x0800 = MOUSEEVENTF_WHEEL; wheel delta is a multiple of 120 (WHEEL_DELTA), positive = up.
-async function performMouseScroll(x: number, y: number, direction: 'up' | 'down', amount: number): Promise<void> {
-    const wheelDelta = direction === 'down' ? -120 : 120;
-    const notches = Array(Math.max(1, Math.min(amount, 20)))
-        .fill(`[Win32.Win32MouseEvent]::mouse_event(0x0800, 0, 0, ${wheelDelta}, 0); Start-Sleep -Milliseconds 30;`)
-        .join(' ');
-    const script = `${DPI_AWARE_PS_PREFIX}[Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${x}, ${y}); Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(int dwFlags, int dx, int dy, int cButtons, int dwExtraInfo);' -Name "Win32MouseEvent" -Namespace "Win32" -PassThru; ${notches}`;
-    await execFilePromise('powershell', ['-NoProfile', '-Command', script], { windowsHide: true });
-}
-
-// Ranks how well a live UI element's name matches a plain-language description
-// ("the search bar" → an element named "Search" or "Address and search bar").
-// A flat "does one contain the other" score used to pick winners here — every
-// browser's own address/omnibox is literally named "Address and search bar" (or
-// similar), so "search bar" is ALWAYS a substring hit against it, tying with (or
-// beating, since it's near the top of the tree and traversed first) the actual
-// on-page search box every single time. That's exactly why "click the google
-// search bar" kept landing on the address bar instead of Google's own input.
-// Fix: score by what FRACTION of each string's words actually matched, weighted
-// toward the element's own name — "Search" (100% of its words matched) beats
-// "Address and search bar" (50% of its words are unrelated browser chrome) even
-// though the second one also technically contains the phrase.
-function scoreElementNameMatch(elementName: string, description: string): number {
-    const name = elementName.toLowerCase().trim();
-    const desc = description.toLowerCase().trim();
-    if (!name || !desc) return 0;
-    if (name === desc) return 1000;
-
-    // Stopwords are excluded entirely, not just length-filtered — "the", "in", "of"
-    // etc. are all length > 1 so the old filter kept them, and an EXACT word match
-    // has no length floor (unlike the substring check below), so a description like
-    // "...icon in THE top-left corner" exact-matched an unrelated "THE Odyssey"
-    // element purely on the shared word "the" (observed live: clicked a movie title
-    // instead of a back button, repeatedly, because of this).
-    const STOPWORDS = new Set(['the', 'a', 'an', 'in', 'on', 'of', 'to', 'at', 'for', 'and', 'or', 'is', 'it', 'this', 'that', 'with', 'by']);
-    const nameWords = name.split(/\s+/).filter(w => w.length > 1 && !STOPWORDS.has(w));
-    const descWords = desc.split(/\s+/).filter(w => w.length > 1 && !STOPWORDS.has(w));
-    if (nameWords.length === 0 || descWords.length === 0) return 0;
-
-    // Substring containment is only meaningful for words with real content — "on" is
-    // a substring of "button", "to" is a substring of "auto", etc., so without a length
-    // floor short filler words spuriously "match" any longer word that happens to
-    // contain them (observed: "back/previous navigation button" scoring >0 against an
-    // unrelated "House on Haunted Hill" element purely because "on" ⊂ "button").
-    //
-    // A SINGLE-word element name additionally requires an EXACT match, not substring
-    // containment: with only one name-word, any overlap gives 100% nameCoverage (the
-    // dominant 70%-weighted term below) regardless of how much of the description it
-    // actually explains — observed live: a "Play" button scored 77.5 and got clicked
-    // for "stremio player back chevron" purely because "play" ⊂ "player", even though
-    // "back"/"chevron"/"stremio" — 3 of the description's 4 real words — matched
-    // nothing. A multi-word name doesn't have this problem: matching one of several
-    // words caps nameCoverage well below 100%, so substring leniency stays safe there.
-    // Live-observed false positive: "address bar" scored 76.7 against "Add tab to
-    // taskbar" purely from two coincidental 3-letter substrings ("add" ⊂ "address",
-    // "bar" ⊂ "taskbar") - neither is a real semantic match, but the >=3 floor let
-    // both count as overlap, and two spurious hits together cleared the acceptance
-    // threshold easily. "bar"/"tab"/"add" are common fragments inside lots of
-    // unrelated compound UI words (taskbar, scrollbar, sidebar, toolbar); requiring
-    // 4+ chars keeps real short-word matches (e.g. "chat", "menu") while excluding
-    // these coincidental 3-letter collisions.
-    let overlap = 0;
-    for (const w of descWords) {
-        if (nameWords.some((nw) => nw === w || (nameWords.length > 1 && Math.min(nw.length, w.length) >= 4 && (nw.includes(w) || w.includes(nw))))) overlap++;
-    }
-    if (overlap === 0) return 0;
-
-    const nameCoverage = overlap / nameWords.length; // how much of the NAME is relevant, not filler
-    const descCoverage = overlap / descWords.length; // how much of what the user said was matched
-    let score = nameCoverage * 70 + descCoverage * 30;
-    if (name.includes(desc) || desc.includes(name)) score += 10; // small nudge for a contiguous phrase hit
-    return score;
-}
-
-// Resolves a spoken/typed window hint — an app name, a title substring, or a
-// screen-position word like "left"/"right" — against the real, currently open
-// windows. This is exactly the multi-step reasoning (list_windows, compare x
-// positions, pick a title) that a weak local model kept re-deriving from scratch
-// and looping on; doing it once in code is both faster and actually reliable.
-// A model re-generating a window title it saw earlier in the conversation (e.g.
-// copying it out of a prior list_windows result) doesn't always reproduce it
-// byte-for-byte — observed: focus_window("Blog - Mozilla Firefox") failing to
-// match a window list_windows had *just* reported by that exact-looking name.
-// Collapses dash variants and whitespace runs so one invisible character
-// difference can't break a title match. See the identical fix in
-// focus-window.ps1 for the concrete case this was found from.
-function normalizeTitleForMatch(s: string): string {
-    return s.replace(/[‐-―]/g, '-').replace(/\s+/g, ' ').trim();
-}
-
-function resolveWindowHint(hint: string, windows: IOpenWindow[]): IOpenWindow | null {
-    const usable = windows.filter(w => !w.minimized && w.x !== null);
-    if (usable.length === 0) return null;
-    const needle = normalizeTitleForMatch(hint).toLowerCase();
-
-    if (needle === 'left') return [...usable].sort((a, b) => (a.x ?? 0) - (b.x ?? 0))[0];
-    if (needle === 'right') return [...usable].sort((a, b) => (a.x ?? 0) - (b.x ?? 0))[usable.length - 1];
-
-    const byTitle = usable.find(w => normalizeTitleForMatch(w.title).toLowerCase().includes(needle));
-    if (byTitle) return byTitle;
-    const byProcess = usable.find(w => w.process.toLowerCase().includes(needle) || needle.includes(w.process.toLowerCase()));
-    if (byProcess) return byProcess;
-
-    return null;
-}
-
-// Deliberately stricter than ui_click's own lookup, and kept separate rather than
-// shared so click_element can't change ui_click's already-working behavior.
-// click_element's descriptions are generic by nature ("search bar", "close
-// button") and get used across many different apps, so ui_click's loose
-// substring matching ("search bar" matching a saved "spotify search bar") caused
-// real cross-app corruption — every generic "click the search bar" reused
-// Spotify's coordinate no matter what window was actually meant. EXACT key match
-// only, and if that memory was scoped to a window, only trust it for a call that
-// resolves to that same window.
-//
-// A caller giving NO window hint at all used to be an automatic reject too — but
-// that broke completely ordinary follow-up phrasing like "click the google on my
-// bookmark bar" (nobody names the app when they're already looking at it):
-// with no hint, resolvedWindow stayed null, the live UI scan fell back to
-// whatever window happened to be focused (observed: VS Code), and matched some
-// unrelated element there ("Go" menu) instead of ever considering the exact,
-// already-known Firefox position. Now: no hint given is fine as long as the
-// remembered window is still actually open somewhere (adjustForWindowMovement
-// re-anchors it if it moved) — an explicit hint naming a DIFFERENT window is
-// still rejected, same as before.
-function findKnownElement(elementKey: string, windowTitle: string | undefined, windows: IOpenWindow[]): IKnownUIElement | null {
-    const known = loadUIElements()[elementKey];
-    if (!known) return null;
-    if (known.windowTitle) {
-        const w1 = known.windowTitle.toLowerCase();
-        if (windowTitle) {
-            const w2 = windowTitle.toLowerCase();
-            if (!w1.includes(w2) && !w2.includes(w1)) return null;
-        } else {
-            const stillOpen = windows.some(w => !w.minimized && normalizeTitleForMatch(w.title).toLowerCase().includes(w1));
-            if (!stillOpen) return null;
-        }
-    }
-    return known;
-}
-
-// The one-shot version of "list_windows, guess which one, inspect_ui_elements,
-// find the element, ui_click it" — a 4-6 tool-call chain a weak local model kept
-// re-deriving from scratch and looping on (see CLAUDE session notes: it would
-// call list_windows repeatedly even after already resolving the window, and
-// never actually reach a click). Doing the window/element resolution here in
-// code means one tool call either clicks something or gives a clear reason why
-// not, instead of an open-ended multi-step investigation.
-async function executeClickElement(args: any, userInput: string): Promise<string> {
-    let description = String(args?.description || args?.name || '').trim();
-    if (!description) return "No description given — say what to click, e.g. 'the search bar'.";
-    // A genuinely reusable label ("search bar", "the Google bookmark") is short and
-    // gets typed near-identically every time, which is exactly what makes remembering
-    // its position safe and valuable. A long free-text description is different EVERY
-    // call even when it means the same target (observed: "...panel on th[e right]"
-    // vs "...panel on the right side" — two calls, one meaning, two different first
-    // guesses) — trusting a remembered hit for these means one bad first guess gets
-    // silently replayed forever instead of re-verified, which is exactly what looped
-    // 4 identical wrong clicks on a Stremio dropdown in testing. So: only the
-    // remembered-position fast path is gated by length below: long descriptions
-    // always re-scan live and are never persisted, short ones behave as before.
-    const SHORT_LABEL_MAX = 40;
-    const isShortLabel = description.length <= SHORT_LABEL_MAX;
-    const elementKey = description.toLowerCase();
-    let windowHint = typeof args?.window === 'string' ? args.window.trim() : '';
-
-    // The model doesn't reliably split an app name mentioned in prose (e.g. "click
-    // the Google bookmark IN FIREFOX", "switch to firefox, then click...") out into
-    // the separate 'window' argument — observed clicking inside VS Code instead of
-    // Firefox because 'window' came through empty despite the user naming Firefox
-    // right in the sentence. Recover it from the raw text as a fallback so this
-    // doesn't depend on the model formatting the call perfectly.
-    if (!windowHint) {
-        const lowerInput = userInput.toLowerCase();
-        const mentionedApp = Object.keys(APP_PROCESS_NAMES).find((name) => new RegExp(`\\b${name}\\b`).test(lowerInput));
-        if (mentionedApp) windowHint = mentionedApp;
-    }
-
-    // Fetched unconditionally (not just when windowHint is given) — needed both to
-    // resolve a hint AND to re-anchor a remembered position if its window moved.
-    const windows = await getOpenWindows();
-
-    let resolvedWindow: IOpenWindow | null = null;
-    if (windowHint) {
-        resolvedWindow = resolveWindowHint(windowHint, windows);
-        if (!resolvedWindow) {
-            const listing = windows.filter(w => !w.minimized).map(w => `- "${w.title}" [${w.process}]`).join('\n');
-            return `Couldn't find a window matching "${windowHint}", Sir. Open windows:\n${listing || '(none)'}`;
-        }
-    }
-    const windowTitle = resolvedWindow?.title;
-    const isCorrecting = isDissatisfactionQuery(userInput);
-
-    if (!isCorrecting && isShortLabel) {
-        const known = findKnownElement(elementKey, windowTitle, windows);
-        if (known) {
-            const { x, y } = adjustForWindowMovement(known, windows);
-            // performMouseClick is a raw hardware click at a screen coordinate — it
-            // has no idea which window "owns" that pixel, so whatever's actually
-            // topmost there receives the click. Two windows overlapping the same
-            // screen region (observed: Firefox and VS Code both near-fullscreen)
-            // means a perfectly correct coordinate for Firefox still lands on VS
-            // Code if VS Code happens to be in front. Bring the target window
-            // forward first so the coordinate is guaranteed to hit the right app.
-            const focusTitle = windowTitle || known.windowTitle;
-            if (focusTitle) await focusWindowAndSettle(focusTitle);
-            await performMouseClick(x, y);
-            lastUIClickAttempt = { name: elementKey, x, y, timestamp: Date.now() };
-            const movedNote = (x !== known.x || y !== known.y) ? ' — re-anchored, its window moved since I last clicked it' : '';
-            return `Clicked "${description}" at (${x}, ${y}), Sir — remembered position${windowTitle ? ` in "${windowTitle}"` : ''}${movedNote}.`;
-        }
-    }
-
-    let elements = await getUIElementTree(resolvedWindow?.process, windowTitle);
-    if (elements.length === 0) {
-        // Some apps (Firefox especially) lazily activate their accessibility
-        // engine and return nothing on a cold first query — one retry covers it.
-        await new Promise((r) => setTimeout(r, 400));
-        elements = await getUIElementTree(resolvedWindow?.process, windowTitle);
-    }
-    if (elements.length === 0) {
-        const ocrClick = await tryClickViaOcr(description, resolvedWindow, windows, elementKey, isShortLabel);
-        if (ocrClick) return ocrClick;
-        return `No accessible elements found${windowTitle ? ` in "${windowTitle}"` : ''} even after retrying, Sir — this app may not expose an accessibility tree. Call capture_screen and estimate coordinates instead, or ask the user to teach the position.`;
-    }
-
-    // A virtualized list (Stremio's catalog, long scrollable menus, etc.) reports
-    // accessibility elements for rows that are scrolled far out of view — clicking
-    // their real coordinates hits whatever's actually on-screen there instead,
-    // silently doing nothing useful. Reject anything not inside a currently open,
-    // non-minimized window's bounds before it's even eligible to be picked.
-    const onScreen = elements.filter((el) => windows.some((w) =>
-        !w.minimized && w.x !== null && w.y !== null && w.w !== null && w.h !== null &&
-        el.x >= w.x && el.x <= w.x + w.w && el.y >= w.y && el.y <= w.y + w.h));
-
-    let best: IUIAutomationElement | null = null;
-    let bestScore = 0;
-    for (const el of onScreen) {
-        const score = scoreElementNameMatch(el.name, description);
-        if (score > bestScore) { bestScore = score; best = el; }
-    }
-
-    // Below this, the match is coincidental word overlap rather than a real hit —
-    // accepting it anyway means silently clicking the wrong thing instead of telling
-    // the caller to look at the actual element list (observed: "back/previous
-    // navigation button" weakly matching an unrelated movie title and clicking it).
-    const MIN_ACCEPTABLE_SCORE = 25;
-    if (!best || bestScore < MIN_ACCEPTABLE_SCORE) {
-        const ocrClick = await tryClickViaOcr(description, resolvedWindow, windows, elementKey, isShortLabel);
-        if (ocrClick) return ocrClick;
-        const listing = onScreen.slice(0, 40).map((el) => `- "${el.name}" [${el.type}]`).join('\n');
-        return `Couldn't find a confident match for "${description}"${windowTitle ? ` in "${windowTitle}"` : ''}, Sir. On-screen elements:\n${listing}`;
-    }
-
-    // Anchor to whichever window this element actually lives in — resolvedWindow
-    // if the caller named one, otherwise whichever open window's bounds contain
-    // the click point — so a future click still lands correctly even if nobody
-    // ever tells click_element which window it's in.
-    const anchorWindow = resolvedWindow || findWindowContainingPoint(best.x, best.y, windows);
-    // Same reasoning as the remembered-position path above: raise the target window
-    // before clicking so an overlapping window on top doesn't steal the click.
-    if (anchorWindow?.title) await focusWindowAndSettle(anchorWindow.title);
-    await performMouseClick(best.x, best.y);
-    if (isShortLabel) {
-        saveUIElement(elementKey, best.x, best.y, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined);
-    }
-    lastUIClickAttempt = { name: elementKey, x: best.x, y: best.y, timestamp: Date.now() };
-    return `Clicked "${best.name}" at (${best.x}, ${best.y})${windowTitle ? ` in "${windowTitle}"` : ''}, Sir — matched "${description}".`;
-}
-
-async function getUIElementTree(processName?: string, windowTitle?: string): Promise<IUIAutomationElement[]> {
-    const scriptPath = path.join(BASE_DIR, 'scripts', 'get-ui-elements.ps1');
-    try {
-        const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath];
-        if (processName) args.push('-ProcessName', processName);
-        if (windowTitle) args.push('-WindowTitle', windowTitle);
-        const { stdout } = await execFilePromise('powershell', args, { windowsHide: true, timeout: 15000, maxBuffer: 10 * 1024 * 1024 });
-        const parsed = safeJsonParse(stdout.trim());
-        return Array.isArray(parsed) ? parsed : [];
-    } catch (e: any) {
-        console.error(chalk.red(`[UI Automation]: query failed: ${e.message}`));
-        return [];
-    }
-}
-
-// Reads the real URL out of a browser's own address bar via UI Automation
-// (see get-browser-url.ps1) instead of guessing from a screenshot. This is
-// what makes "summarize this page" work for a page the user navigated to
-// themselves — JARVIS never recorded a URL for it via open_url, so without
-// this the only option would be OCR-ing the visible screen.
-async function getActiveBrowserUrl(): Promise<{ url: string; title: string; process: string } | null> {
-    const scriptPath = path.join(BASE_DIR, 'scripts', 'get-browser-url.ps1');
-    try {
-        const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath];
-        const { stdout } = await execFilePromise('powershell', args, { windowsHide: true, timeout: 10000 });
-        const parsed = safeJsonParse(stdout.trim());
-        if (parsed && typeof parsed.url === 'string' && parsed.url.trim().length > 0) {
-            return { url: parsed.url.trim(), title: parsed.title || '', process: parsed.process || '' };
-        }
-        return null;
-    } catch (e: any) {
-        console.error(chalk.yellow(`[Browser URL]: query failed: ${e.message}`));
-        return null;
-    }
-}
-
-// --- Input recording (click/keystroke observation for teaching) ---
-// OFF by default, only starts when explicitly toggled on from the UI. Scoped to
-// whichever app was in focus at start time (the recorder script itself filters
-// events to that app — nothing from other windows ever reaches this process).
-// Deliberately in-memory only: never written to disk, capped ring buffer, cleared
-// on stop/restart. This is for "what did the user just click/type" in-session
-// learning context, not a persistent log.
-interface IInputEvent {
-    type: 'click' | 'key';
-    x?: number;
-    y?: number;
-    key?: string;
-    app: string;
-    t: number;
-}
-
-let inputRecorderProcess: ChildProcess | null = null;
-let inputRecorderTargetApp = '';
-let recordedInputEvents: IInputEvent[] = [];
-const MAX_RECORDED_INPUT_EVENTS = 300;
-
-function isInputRecordingActive(): boolean {
-    return inputRecorderProcess !== null;
-}
-
-function startInputRecording(targetApp: string): { started: boolean; targetApp: string } {
-    if (inputRecorderProcess) {
-        return { started: true, targetApp: inputRecorderTargetApp };
-    }
-    const scriptPath = path.join(BASE_DIR, 'scripts', 'input-recorder.ps1');
-    const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath];
-    if (targetApp) args.push('-TargetApp', targetApp);
-
-    const proc = spawn('powershell', args, { windowsHide: true });
-    inputRecorderTargetApp = targetApp;
-    recordedInputEvents = [];
-
-    let buffer = '';
-    proc.stdout.on('data', (chunk: Buffer) => {
-        buffer += chunk.toString();
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-        for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed) continue;
-            const parsed = safeJsonParse(trimmed);
-            if (parsed && parsed.type) {
-                recordedInputEvents.push(parsed);
-                if (recordedInputEvents.length > MAX_RECORDED_INPUT_EVENTS) {
-                    recordedInputEvents.shift();
-                }
-            }
-        }
-    });
-    proc.on('exit', () => {
-        if (inputRecorderProcess === proc) inputRecorderProcess = null;
-    });
-    proc.on('error', (e) => {
-        console.error(chalk.red(`[Input Recorder]: process error: ${e.message}`));
-        if (inputRecorderProcess === proc) inputRecorderProcess = null;
-    });
-
-    inputRecorderProcess = proc;
-    console.log(chalk.cyan(`[Input Recorder]: Started, scoped to "${targetApp || 'any app'}"`));
-    return { started: true, targetApp };
-}
-
-function stopInputRecording(): void {
-    if (inputRecorderProcess) {
-        inputRecorderProcess.kill();
-        inputRecorderProcess = null;
-        console.log(chalk.cyan(`[Input Recorder]: Stopped`));
-    }
-}
-
-// Turns the raw event stream into a compact, readable summary for the model —
-// consecutive keys collapse into a typed word so it reads as "typed 'lofi'"
-// rather than four separate single-character lines.
-function summarizeRecentInput(maxEvents: number = 60): string {
-    if (recordedInputEvents.length === 0) return 'No input has been observed yet.';
-
-    const recent = recordedInputEvents.slice(-maxEvents);
-    const lines: string[] = [];
-    let currentWord = '';
-
-    const flushWord = () => {
-        if (currentWord) {
-            lines.push(`Typed "${currentWord}"`);
-            currentWord = '';
-        }
-    };
-
-    for (const evt of recent) {
-        if (evt.type === 'click') {
-            flushWord();
-            lines.push(`Clicked at (${evt.x}, ${evt.y}) in ${evt.app}`);
-        } else if (evt.type === 'key') {
-            if (evt.key && evt.key.length === 1) {
-                currentWord += evt.key;
-            } else {
-                flushWord();
-                lines.push(`Pressed ${evt.key} in ${evt.app}`);
-            }
-        }
-    }
-    flushWord();
-    return lines.join('\n');
-}
+const {
+    saveSpotifyUserAuth,
+    getSpotifyRedirectUri,
+    getSpotifyUserAccessToken,
+    getCurrentlyPlayingTrack,
+    resolveTrackByQuery,
+    playLikedSongsPlaylist,
+    playRandomLikedSong,
+    playSuggestedSongs,
+    executeSpotifyControl,
+    executeSpotifyPlay
+} = spotifyCtrl;
 
 function loadAppPaths(): Record<string, string> {
     if (fs.existsSync(APP_PATHS_FILE)) {
@@ -2694,12 +2161,11 @@ async function executeReadEmail(args: any): Promise<string> {
 function stageEmailConfirmation(draft: IDraftEmailPayload, heading: string): string {
     const resolvedTo = resolveEmailRecipient(draft.to);
     const stagedDraft: IDraftEmailPayload = { ...draft, to: resolvedTo };
-    pendingConfirmation = {
+    pendingConfirmationQueue.stage({
         kind: 'email',
         summary: `Send email to ${resolvedTo} | Subject: "${stagedDraft.subject}"`,
-        draft: stagedDraft,
-        createdAt: Date.now()
-    };
+        draft: stagedDraft
+    });
     return `${heading}\nTo: ${resolvedTo}\nSubject: ${stagedDraft.subject}\nBody:\n${stagedDraft.body}\n\nSay "yes" or "send it" to confirm, or "cancel" to discard.`;
 }
 
@@ -2758,7 +2224,7 @@ async function executeSendEmail(args: any): Promise<string> {
     };
 
     if (args?.confirm === true) {
-        pendingConfirmation = null;
+        pendingConfirmationQueue.removeMatchingEmail(payload.to, payload.subject);
         return await sendEmailViaSmtp(config, payload);
     }
     return stageEmailConfirmation(payload, 'I prepared this email for your approval:');
@@ -2778,50 +2244,6 @@ function executeManageContacts(args: any): string {
     const contacts = loadContacts();
     if (contacts.length === 0) return 'You have no saved email contacts yet, Sir.';
     return `Saved contacts:\n` + contacts.map((c, i) => `${i + 1}. ${c.name} — ${c.email}`).join('\n');
-}
-
-async function tryClickViaOcr(
-    description: string,
-    resolvedWindow: IOpenWindow | null,
-    windows: IOpenWindow[],
-    elementKey: string,
-    isShortLabel: boolean
-): Promise<string | null> {
-    if (Date.now() - lastOcrTimestamp > 10000 || lastOcrLines.length === 0) {
-        await extractScreenText();
-    }
-    if (lastOcrLines.length === 0) return null;
-
-    const candidates = resolvedWindow && resolvedWindow.x !== null && resolvedWindow.y !== null && resolvedWindow.w !== null && resolvedWindow.h !== null
-        ? lastOcrLines.filter(l => {
-            const cx = l.x + l.width / 2;
-            const cy = l.y + l.height / 2;
-            return cx >= resolvedWindow.x! && cx <= resolvedWindow.x! + resolvedWindow.w! &&
-                   cy >= resolvedWindow.y! && cy <= resolvedWindow.y! + resolvedWindow.h!;
-        })
-        : lastOcrLines;
-
-    let bestLine: IOcrLine | null = null;
-    let bestScore = 0;
-    for (const line of candidates) {
-        const score = scoreElementNameMatch(line.text, description);
-        if (score > bestScore) {
-            bestScore = score;
-            bestLine = line;
-        }
-    }
-
-    if (!bestLine || bestScore < 25) return null;
-    const clickX = Math.round(bestLine.x + bestLine.width / 2);
-    const clickY = Math.round(bestLine.y + bestLine.height / 2);
-    const anchorWindow = resolvedWindow || findWindowContainingPoint(clickX, clickY, windows);
-    if (anchorWindow?.title) await focusWindowAndSettle(anchorWindow.title);
-    await performMouseClick(clickX, clickY);
-    if (isShortLabel) {
-        saveUIElement(elementKey, clickX, clickY, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined);
-    }
-    lastUIClickAttempt = { name: elementKey, x: clickX, y: clickY, timestamp: Date.now() };
-    return `Clicked visible text "${bestLine.text}" at (${clickX}, ${clickY}) via screen OCR, Sir.`;
 }
 
 function pushNotification(title: string, message: string): void {
@@ -3030,1080 +2452,6 @@ async function executeManageApplications(args: any): Promise<string> {
     }
 
     return `Action ${action} not implemented.`;
-}
-
-let spotifyAccessToken: string | null = null;
-let spotifyTokenExpiresAt = 0;
-
-interface ISpotifyUserAuth {
-    refresh_token: string;
-}
-
-function loadSpotifyUserAuth(): ISpotifyUserAuth | null {
-    try {
-        if (!fs.existsSync(SPOTIFY_USER_AUTH_FILE)) return null;
-        const data = fs.readFileSync(SPOTIFY_USER_AUTH_FILE, 'utf8');
-        const parsed = safeJsonParse(data);
-        return parsed?.refresh_token ? parsed : null;
-    } catch {
-        return null;
-    }
-}
-
-function saveSpotifyUserAuth(auth: ISpotifyUserAuth): void {
-    fs.writeFileSync(SPOTIFY_USER_AUTH_FILE, JSON.stringify(auth, null, 2), 'utf8');
-}
-
-function getSpotifyRedirectUri(): string {
-    return `http://127.0.0.1:${PORT}/spotify/callback`;
-}
-
-let spotifyUserAccessToken: string | null = null;
-let spotifyUserTokenExpiresAt = 0;
-
-// Authorization Code flow (real user login) — separate from the Client Credentials
-// token above, which can only search/read public catalog data, not a specific user's
-// library. Needed for anything scoped to "my liked songs".
-async function getSpotifyUserAccessToken(): Promise<string | null> {
-    const config = loadConfig();
-    const clientId = config.spotify_client_id;
-    const clientSecret = config.spotify_client_secret;
-    if (!clientId || !clientSecret) return null;
-
-    if (spotifyUserAccessToken && Date.now() < spotifyUserTokenExpiresAt) return spotifyUserAccessToken;
-
-    const auth = loadSpotifyUserAuth();
-    if (!auth?.refresh_token) return null;
-
-    try {
-        const response = await axios.post(
-            'https://accounts.spotify.com/api/token',
-            `grant_type=refresh_token&refresh_token=${encodeURIComponent(auth.refresh_token)}`,
-            {
-                headers: {
-                    'Content-Type': 'application/x-www-form-urlencoded',
-                    'Authorization': 'Basic ' + Buffer.from(`${clientId}:${clientSecret}`).toString('base64')
-                },
-                timeout: 8000
-            }
-        );
-        spotifyUserAccessToken = response.data.access_token;
-        spotifyUserTokenExpiresAt = Date.now() + (response.data.expires_in - 60) * 1000;
-        // Spotify only issues a new refresh_token sometimes — persist it if it did.
-        if (response.data.refresh_token) {
-            saveSpotifyUserAuth({ refresh_token: response.data.refresh_token });
-        }
-        return spotifyUserAccessToken;
-    } catch (e) {
-        return null;
-    }
-}
-
-async function getSpotifyAccessToken(): Promise<string | null> {
-    const config = loadConfig();
-    const clientId = config.spotify_client_id;
-    const clientSecret = config.spotify_client_secret;
-    if (!clientId || !clientSecret) return null;
-
-    if (spotifyAccessToken && Date.now() < spotifyTokenExpiresAt) return spotifyAccessToken;
-
-    try {
-        const response = await axios.post(
-            'https://accounts.spotify.com/api/token',
-            'grant_type=client_credentials',
-            {
-                headers: {
-                    'Content-Type': 'application/x-www-form-urlencoded',
-                    'Authorization': 'Basic ' + Buffer.from(`${clientId}:${clientSecret}`).toString('base64')
-                },
-                timeout: 8000
-            }
-        );
-        spotifyAccessToken = response.data.access_token;
-        spotifyTokenExpiresAt = Date.now() + (response.data.expires_in - 60) * 1000;
-        return spotifyAccessToken;
-    } catch (e) {
-        return null;
-    }
-}
-
-// Uses the official Spotify Web API (Client Credentials flow) to resolve an exact
-// track/artist/playlist URI. Far more reliable than scraping search engine results.
-async function searchSpotifyApi(
-    query: string,
-    type: 'track' | 'artist' | 'playlist',
-    options?: { pickRandom?: boolean | undefined; excludeId?: string | undefined }
-): Promise<{ id: string, name?: string, artist?: string } | null> {
-    const token = await getSpotifyAccessToken();
-    if (!token) return null;
-    try {
-        const response = await axios.get('https://api.spotify.com/v1/search', {
-            params: { q: query, type, limit: type === 'playlist' || options?.pickRandom ? 10 : 5 },
-            headers: { 'Authorization': `Bearer ${token}` },
-            timeout: 8000
-        });
-
-        if (type === 'playlist') {
-            let items = (response.data?.playlists?.items || []).filter((p: any) => p && p.id);
-            if (options?.excludeId) {
-                const filtered = items.filter((p: any) => p.id !== options.excludeId);
-                if (filtered.length > 0) items = filtered;
-            }
-            if (items.length > 0) {
-                const randomChoice = items[Math.floor(Math.random() * Math.min(items.length, 5))];
-                return { id: randomChoice.id, name: randomChoice.name };
-            }
-            return null;
-        }
-
-        const items = (type === 'track' ? response.data?.tracks?.items : response.data?.artists?.items) || [];
-        if (items.length > 0) {
-            const picked = options?.pickRandom
-                ? items[Math.floor(Math.random() * items.length)]
-                : items[0];
-            const artist = type === 'track'
-                ? (picked.artists || []).map((a: any) => a.name).filter(Boolean).join(', ')
-                : undefined;
-            return { id: picked.id, name: picked.name, artist: artist || undefined };
-        }
-        return null;
-    } catch (e) {
-        return null;
-    }
-}
-
-// Fetches tracks from Spotify playlist embed page to force immediate playback of new playlist
-async function getPlaylistTracksViaEmbed(playlistId: string): Promise<Array<{ id: string, title?: string }>> {
-    try {
-        const embedUrl = `https://open.spotify.com/embed/playlist/${playlistId}`;
-        const res = await axios.get(embedUrl, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' },
-            timeout: 8000
-        });
-        const $ = cheerio.load(res.data);
-        const script = $('#__NEXT_DATA__').html();
-        if (script) {
-            const data = JSON.parse(script);
-            const trackList = data?.props?.pageProps?.state?.data?.entity?.trackList || [];
-            return trackList.map((t: any) => ({
-                id: (t.uri || '').replace('spotify:track:', ''),
-                title: t.title ? `${t.title} by ${t.subtitle}` : undefined
-            })).filter((t: any) => Boolean(t.id));
-        }
-    } catch (e) {}
-    return [];
-}
-
-// Searches Spotify for up to `limit` playable tracks, returning their URIs and metadata.
-async function searchSpotifyTracks(
-    query: string,
-    limit = 10
-): Promise<Array<{ id: string; uri: string; name: string; artist?: string }>> {
-    const token = (await getSpotifyUserAccessToken()) || (await getSpotifyAccessToken());
-    if (!token) return [];
-    try {
-        const response = await axios.get('https://api.spotify.com/v1/search', {
-            params: { q: query, type: 'track', limit },
-            headers: { 'Authorization': `Bearer ${token}` },
-            timeout: 8000
-        });
-        const items = response.data?.tracks?.items || [];
-        return items
-            .filter((t: any) => t && t.id)
-            .map((t: any) => {
-                const artist = (t.artists || []).map((a: any) => a.name).filter(Boolean).join(', ');
-                return {
-                    id: t.id,
-                    uri: `spotify:track:${t.id}`,
-                    name: t.name || query,
-                    ...(artist ? { artist } : {})
-                };
-            });
-    } catch {
-        return [];
-    }
-}
-
-// Artist URIs (spotify:artist:ID) only open the artist page on launch - they don't auto-play.
-// Fetching top tracks lets us queue real playable tracks when context playback isn't available.
-async function getArtistTopTrackIds(artistId: string): Promise<string[]> {
-    const token = (await getSpotifyUserAccessToken()) || (await getSpotifyAccessToken());
-    if (!token) return [];
-    try {
-        const response = await axios.get(`https://api.spotify.com/v1/artists/${artistId}/top-tracks`, {
-            params: { market: 'US' },
-            headers: { 'Authorization': `Bearer ${token}` },
-            timeout: 8000
-        });
-        const tracks = response.data?.tracks || [];
-        return tracks.map((t: any) => t?.id).filter(Boolean);
-    } catch {
-        return [];
-    }
-}
-
-async function findSpotifyTrack(query: string): Promise<string | null> {
-    try {
-        const response = await axios.get(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(`site:open.spotify.com/track ${query}`)}`, {
-            headers: { 'User-Agent': 'Mozilla/5.0' },
-            timeout: 10000
-        });
-        const $ = cheerio.load(response.data);
-        const tracks: string[] = [];
-        $('.result__a').each((_, element) => {
-            const href = $(element).attr('href') || '';
-            const match = href.match(/open\.spotify\.com\/track\/([A-Za-z0-9]+)/i);
-            if (match && !tracks.includes(match[1])) tracks.push(match[1]);
-        });
-        return tracks.length > 0 ? tracks[Math.floor(Math.random() * tracks.length)] : null;
-    } catch (e) {
-        return null;
-    }
-}
-
-async function findSpotifyPlaylist(query: string): Promise<string | null> {
-    try {
-        const response = await axios.get(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(`site:open.spotify.com/playlist ${query}`)}`, {
-            headers: { 'User-Agent': 'Mozilla/5.0' },
-            timeout: 10000
-        });
-        const $ = cheerio.load(response.data);
-        const playlists: string[] = [];
-        $('.result__a').each((_, element) => {
-            const href = $(element).attr('href') || '';
-            const match = href.match(/open\.spotify\.com\/playlist\/([A-Za-z0-9]+)/i);
-            if (match && !playlists.includes(match[1])) playlists.push(match[1]);
-        });
-        return playlists.length > 0 ? playlists[Math.floor(Math.random() * playlists.length)] : null;
-    } catch (e) {
-        return null;
-    }
-}
-
-async function findSpotifyArtist(query: string): Promise<string | null> {
-    try {
-        const response = await axios.get(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(`site:open.spotify.com/artist ${query}`)}`, {
-            headers: { 'User-Agent': 'Mozilla/5.0' },
-            timeout: 10000
-        });
-        const $ = cheerio.load(response.data);
-        const artists: string[] = [];
-        $('.result__a').each((_, element) => {
-            const href = $(element).attr('href') || '';
-            const match = href.match(/open\.spotify\.com\/artist\/([A-Za-z0-9]+)/i);
-            if (match && !artists.includes(match[1])) artists.push(match[1]);
-        });
-        return artists.length > 0 ? artists[0] : null;
-    } catch (e) {
-        return null;
-    }
-}
-
-// Resolves a launchable Spotify.exe path (skipping restricted WindowsApps container
-// paths, which fail under Start-Process; the LocalAppData AppExecutionAlias works).
-async function getSpotifyExecutablePath(): Promise<string> {
-    const appPaths = loadAppPaths();
-    const cached = appPaths['spotify'];
-    if (cached && cached.toLowerCase().endsWith('.exe') && !isRestrictedWindowsAppsPath(cached) && fs.existsSync(cached)) {
-        return cached;
-    }
-
-    const candidates = [
-        path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WindowsApps', 'Spotify.exe'),
-        path.join(process.env.APPDATA || '', 'Spotify', 'Spotify.exe'),
-        path.join(process.env.LOCALAPPDATA || '', 'Spotify', 'Spotify.exe'),
-        path.join(process.env.PROGRAMFILES || '', 'Spotify', 'Spotify.exe'),
-        path.join(process.env['PROGRAMFILES(X86)'] || '', 'Spotify', 'Spotify.exe')
-    ];
-    for (const candidate of candidates) {
-        if (candidate && fs.existsSync(candidate)) {
-            return candidate;
-        }
-    }
-    return '';
-}
-
-function toSpotifyUriComponent(text: string): string {
-    return encodeURIComponent(text).replace(/'/g, '%27');
-}
-
-// RELIABLE PLAYBACK SWITCH: Kill running Spotify, then relaunch with --uri flag
-// (falling back to the spotify: protocol handler if exe launch fails).
-async function launchSpotifyUri(uri: string): Promise<void> {
-    const exePath = await getSpotifyExecutablePath();
-    console.log(chalk.cyan(`[Spotify]: Launching URI: ${uri}`));
-    try {
-        await execPromise(`powershell -NoProfile -WindowStyle Hidden -Command "Stop-Process -Name Spotify -Force -ErrorAction SilentlyContinue"`, { windowsHide: true });
-    } catch (e) {} // Spotify may not be running — that's fine
-    await new Promise(r => setTimeout(r, 1200));
-
-    if (exePath) {
-        try {
-            console.log(chalk.cyan(`[Spotify]: Relaunching via exe: ${exePath} --uri=${uri}`));
-            await execPromise(`powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath '${exePath.replace(/'/g, "''")}' -ArgumentList '--uri=${uri.replace(/'/g, "''")}'"`, { windowsHide: true });
-            return;
-        } catch (err) {
-            console.log(chalk.yellow(`[Spotify]: Exe launch failed, falling back to protocol handler.`));
-        }
-    }
-    console.log(chalk.cyan(`[Spotify]: Relaunching via protocol handler: ${uri}`));
-    await execPromise(`powershell -NoProfile -WindowStyle Hidden -Command "Start-Process '${uri.replace(/'/g, "''")}'"`, { windowsHide: true });
-}
-
-// Ensures Spotify desktop is open before Web API playback so "open spotify and play ..."
-// always brings up Spotify visibly and gives Spotify Connect time to register.
-async function ensureSpotifyOpenForPlayback(focusIfRunning = false): Promise<void> {
-    const windows = await getOpenWindows();
-    const spotifyWin = windows.find(w => w.process.toLowerCase() === 'spotify');
-    if (spotifyWin) {
-        if (focusIfRunning || spotifyWin.minimized) {
-            await focusWindow(undefined, 'Spotify');
-        }
-        return;
-    }
-
-    try {
-        await execPromise(`powershell -NoProfile -WindowStyle Hidden -Command "Start-Process 'spotify:'"`, { windowsHide: true });
-    } catch (e) {
-        const exePath = await getSpotifyExecutablePath();
-        if (exePath) {
-            await execPromise(`powershell -NoProfile -WindowStyle Hidden -Command "Start-Process '${exePath.replace(/'/g, "''")}'"`, { windowsHide: true });
-        }
-    }
-
-    const token = await getSpotifyUserAccessToken();
-    if (!token) {
-        await new Promise(r => setTimeout(r, 1500));
-        return;
-    }
-    for (let i = 0; i < 10; i++) {
-        await new Promise(r => setTimeout(r, 600));
-        const deviceId = await getSpotifyDeviceId();
-        if (deviceId) break;
-    }
-}
-
-// Finds a Spotify Connect device to target for real Web API playback (the desktop
-// app registers itself as one automatically whenever it's running).
-async function getSpotifyDeviceId(): Promise<string | null> {
-    const token = await getSpotifyUserAccessToken();
-    if (!token) return null;
-    try {
-        const res = await axios.get('https://api.spotify.com/v1/me/player/devices', {
-            headers: { 'Authorization': `Bearer ${token}` },
-            timeout: 8000
-        });
-        const devices = res.data?.devices || [];
-        if (devices.length === 0) return null;
-        const active = devices.find((d: any) => d.is_active);
-        return (active || devices[0]).id;
-    } catch (e: any) {
-        // A 403 here almost always means the stored refresh token predates the
-        // playback scopes (user-read-playback-state) — re-login at /spotify/login fixes it.
-        console.error(chalk.red(`[Spotify]: Device lookup failed (${e.response?.status || ''}): ${e.message}`));
-        return null;
-    }
-}
-
-// Checks what Spotify is ACTUALLY playing against what we told it to play. A play
-// call returning 204 only means "Spotify accepted the request" — it does not mean
-// playback actually switched (this is exactly how "JARVIS said X but Y is playing"
-// keeps happening: every layer so far trusted a non-error response as success).
-async function verifySpotifyPlayback(expected: { context_uri?: string; uris?: string[] }, token: string): Promise<boolean> {
-    try {
-        const res = await axios.get('https://api.spotify.com/v1/me/player/currently-playing', {
-            headers: { 'Authorization': `Bearer ${token}` },
-            timeout: 8000
-        });
-        if (!res.data || res.data.is_playing === false) return false;
-        if (expected.context_uri) {
-            if (res.data.context?.uri === expected.context_uri) return true;
-            if (expected.context_uri.includes(':collection')) {
-                if (typeof res.data.context?.uri === 'string' && res.data.context.uri.includes('collection')) {
-                    return true;
-                }
-                const trackId = res.data.item?.id;
-                if (trackId) {
-                    try {
-                        const containsRes = await axios.get('https://api.spotify.com/v1/me/tracks/contains', {
-                            params: { ids: trackId },
-                            headers: { 'Authorization': `Bearer ${token}` },
-                            timeout: 5000
-                        });
-                        if (Array.isArray(containsRes.data) && containsRes.data[0] === true) {
-                            return true;
-                        }
-                    } catch {}
-                }
-            }
-            if (expected.context_uri.startsWith('spotify:artist:')) {
-                const artists = res.data.item?.artists || [];
-                if (artists.some((a: any) => a?.uri === expected.context_uri)) return true;
-            }
-            return false;
-        }
-        if (expected.uris && expected.uris.length > 0) {
-            return expected.uris.includes(res.data.item?.uri);
-        }
-        return true;
-    } catch (e) {
-        return false;
-    }
-}
-
-// Starts real playback via the official Spotify Web API instead of the
-// kill-and-relaunch protocol-handler hack. This is what actually fixes "wrong
-// track / no queue" — a context_uri play keeps full playlist context and queue,
-// which spotify:track:ID launched through the desktop client does not.
-// Returns false (never throws) whenever the caller should fall back to the old
-// mechanism — no logged-in user, no reachable Spotify Connect device, OR the play
-// call was accepted but playback couldn't be VERIFIED even after one retry.
-async function playViaSpotifyWebApi(payload: { context_uri?: string; uris?: string[]; offset?: { position: number } }): Promise<boolean> {
-    const token = await getSpotifyUserAccessToken();
-    if (!token) return false;
-
-    const deviceId = await getSpotifyDeviceId();
-    if (!deviceId) return false;
-
-    const attemptPlay = async () => {
-        await axios.put(
-            `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(deviceId)}`,
-            payload,
-            { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }, timeout: 8000 }
-        );
-    };
-
-    try {
-        await attemptPlay();
-    } catch (e: any) {
-        console.error(chalk.red(`[Spotify Web API]: play call failed (${e.response?.status || ''}): ${e.message}`));
-        return false;
-    }
-
-    // Give Spotify Connect a moment to actually start streaming, then confirm.
-    await new Promise(r => setTimeout(r, 1200));
-    let verified = await verifySpotifyPlayback(payload, token);
-
-    if (!verified) {
-        console.log(chalk.yellow(`[Spotify Web API]: Playback not verified on first attempt, retrying once...`));
-        try {
-            await attemptPlay();
-            await new Promise(r => setTimeout(r, 1200));
-            verified = await verifySpotifyPlayback(payload, token);
-        } catch (e) {
-            verified = false;
-        }
-    }
-
-    if (verified) {
-        console.log(chalk.cyan(`[Spotify Web API]: Playback verified (device ${deviceId})`));
-    } else {
-        console.error(chalk.red(`[Spotify Web API]: Playback could not be verified after retry — reporting failure instead of a false success.`));
-    }
-    return verified;
-}
-
-let cachedSpotifyUserId: string | null = null;
-async function getSpotifyUserId(token: string): Promise<string | null> {
-    if (cachedSpotifyUserId) return cachedSpotifyUserId;
-    try {
-        const res = await axios.get('https://api.spotify.com/v1/me', {
-            headers: { 'Authorization': `Bearer ${token}` },
-            timeout: 8000
-        });
-        cachedSpotifyUserId = res.data?.id || null;
-        return cachedSpotifyUserId;
-    } catch (e) {
-        return null;
-    }
-}
-
-// "Play my liked songs / my liked songs playlist" — continuous playback through
-// the whole library, not one random track. Playing a bare track URI (what
-// playRandomLikedSong does) has no playlist context, so Spotify's UI shows that
-// track's ALBUM instead of the Liked Songs playlist — this is the fix for that.
-let likedCollectionContextSupported: boolean | null = null;
-
-async function playLikedSongsPlaylist(): Promise<string> {
-    const token = await getSpotifyUserAccessToken();
-    if (!token) {
-        return `I need you to connect your Spotify account first, Sir. Please open http://127.0.0.1:${PORT}/spotify/login in your browser and log in once — after that I'll be able to play your Liked Songs.`;
-    }
-
-    const deviceId = await getSpotifyDeviceId();
-    if (!deviceId) {
-        // No reachable Connect device — usually means Spotify isn't running, or the
-        // stored login predates the playback scopes. Still open/focus Spotify to the
-        // Liked Songs view rather than just giving up with a text-only reply.
-        await launchSpotifyUri('spotify:collection:tracks');
-        return "I couldn't find an active Spotify device to control directly, Sir, so I've opened your Liked Songs in Spotify — if this keeps happening, please log in again at http://127.0.0.1:" + PORT + "/spotify/login.";
-    }
-
-    if (likedCollectionContextSupported !== false) {
-        const userId = await getSpotifyUserId(token);
-        if (userId) {
-            const played = await playViaSpotifyWebApi({ context_uri: `spotify:user:${userId}:collection` });
-            if (played) {
-                likedCollectionContextSupported = true;
-                lastSpotifyQuery = 'liked songs';
-                return "Now playing through your Liked Songs playlist, Sir.";
-            }
-            likedCollectionContextSupported = false;
-            console.log(chalk.yellow(`[Spotify]: Liked Songs collection context unverified — using real track queue.`));
-        }
-    }
-
-    try {
-        const allUris: string[] = [];
-        let total = 0;
-        let offset = 0;
-        const maxTracks = 500;
-
-        while (offset < maxTracks) {
-            const tracksRes = await axios.get('https://api.spotify.com/v1/me/tracks', {
-                params: { limit: 50, offset },
-                headers: { 'Authorization': `Bearer ${token}` },
-                timeout: 8000
-            });
-            total = tracksRes.data?.total || 0;
-            const items = tracksRes.data?.items || [];
-            if (items.length === 0) break;
-            for (const item of items) {
-                if (item?.track?.uri) allUris.push(item.track.uri);
-            }
-            offset += items.length;
-            if (offset >= total) break;
-        }
-
-        if (allUris.length === 0) return "Your Liked Songs library appears to be empty, Sir.";
-
-        let played = await playViaSpotifyWebApi({ uris: allUris.slice(0, 200) });
-        if (!played && allUris.length > 50) {
-            played = await playViaSpotifyWebApi({ uris: allUris.slice(0, 50) });
-        }
-        lastSpotifyQuery = 'liked songs';
-        if (played) {
-            const countLabel = allUris.length >= total ? `your full Liked Songs playlist (${allUris.length} songs)` : `${Math.min(allUris.length, 200)} of your ${total} Liked Songs`;
-            return `Now playing ${countLabel}, Sir.`;
-        }
-        return `I sent the command to play your Liked Songs, Sir, but I couldn't confirm playback actually started — please check Spotify.`;
-    } catch (e: any) {
-        return `I couldn't play your Liked Songs, Sir: ${e.message}`;
-    }
-}
-
-// Plays a genuinely random track from the logged-in user's actual Spotify Liked
-// Songs library. Requires the Authorization Code (user login) flow — the app-level
-// Client Credentials token can't see a specific user's library.
-async function playRandomLikedSong(): Promise<string> {
-    const token = await getSpotifyUserAccessToken();
-    if (!token) {
-        return `I need you to connect your Spotify account first, Sir. Please open http://127.0.0.1:${PORT}/spotify/login in your browser and log in once — after that I'll be able to play from your Liked Songs.`;
-    }
-
-    try {
-        const countRes = await axios.get('https://api.spotify.com/v1/me/tracks', {
-            params: { limit: 1 },
-            headers: { 'Authorization': `Bearer ${token}` },
-            timeout: 8000
-        });
-        const total = countRes.data?.total || 0;
-        if (total === 0) {
-            return "Your Liked Songs library appears to be empty, Sir.";
-        }
-
-        const offset = Math.floor(Math.random() * total);
-        const trackRes = await axios.get('https://api.spotify.com/v1/me/tracks', {
-            params: { limit: 1, offset },
-            headers: { 'Authorization': `Bearer ${token}` },
-            timeout: 8000
-        });
-        const track = trackRes.data?.items?.[0]?.track;
-        if (!track?.id) {
-            return "I couldn't pull a track from your Liked Songs, Sir. Please try again.";
-        }
-
-        const artistNames = (track.artists || []).map((a: any) => a.name).join(', ');
-        const titleFound = artistNames ? `${track.name} by ${artistNames}` : track.name;
-        lastSpotifyQuery = titleFound;
-
-        const playedDirectly = await playViaSpotifyWebApi({ uris: [`spotify:track:${track.id}`] });
-        if (!playedDirectly) {
-            await launchSpotifyUri(`spotify:track:${track.id}`);
-        }
-        const confidenceHint = playedDirectly ? '' : ` I've sent the switch command, but please check it actually took — say "wrong" if it didn't.`;
-        return `I found "${titleFound}" in your Liked Songs and started playback, Sir.${confidenceHint}`;
-    } catch (e: any) {
-        return `I couldn't reach your Liked Songs, Sir: ${e.message}`;
-    }
-}
-
-// Sends the OS-level media key, which routes to whatever app owns the active media session
-// (Spotify) without needing window focus or UI automation.
-async function executeSpotifyControl(args: any): Promise<string> {
-    const action = String(args.action || '').toLowerCase();
-    const keyMap: Record<string, { code: number; label: string }> = {
-        next: { code: 176, label: 'Skipped to the next track' },
-        previous: { code: 177, label: 'Went back to the previous track' },
-        play_pause: { code: 179, label: 'Toggled playback' },
-        play: { code: 179, label: 'Started Spotify playback' },
-        pause: { code: 179, label: 'Paused Spotify playback' },
-        resume: { code: 179, label: 'Resumed Spotify playback' }
-    };
-    const entry = keyMap[action];
-    if (!entry) return `Unknown playback action: ${action}`;
-    try {
-        await execPromise(`powershell -NoProfile -WindowStyle Hidden -Command "(New-Object -ComObject WScript.Shell).SendKeys([char]${entry.code})"`, { windowsHide: true });
-        return `${entry.label}, Sir.`;
-    } catch (e: any) {
-        return `I couldn't send that playback command, Sir: ${e.message}`;
-    }
-}
-
-async function sendMediaPlayKey(): Promise<void> {
-    try {
-        await execPromise(`powershell -NoProfile -WindowStyle Hidden -Command "(New-Object -ComObject WScript.Shell).SendKeys([char]179)"`, { windowsHide: true });
-    } catch (e) {}
-}
-
-async function getCurrentlyPlayingTrack(): Promise<{ title: string; artist?: string; uri?: string } | null> {
-    const token = await getSpotifyUserAccessToken();
-    if (!token) return null;
-    try {
-        const res = await axios.get('https://api.spotify.com/v1/me/player/currently-playing', {
-            headers: { 'Authorization': `Bearer ${token}` },
-            timeout: 8000
-        });
-        const item = res.data?.item;
-        if (!item?.id) return null;
-        const artist = (item.artists || []).map((a: any) => a.name).filter(Boolean).join(', ');
-        return {
-            title: item.name,
-            artist: artist || undefined,
-            uri: item.uri || `spotify:track:${item.id}`
-        };
-    } catch {
-        return null;
-    }
-}
-
-async function resolveTrackByQuery(
-    query: string,
-    pickRandom = false
-): Promise<{ id: string; uri: string; title: string; artist?: string; label: string } | null> {
-    const trackRes = await searchSpotifyApi(query, 'track', { pickRandom });
-    if (trackRes?.id) {
-        const title = trackRes.name || query;
-        const label = trackRes.artist ? `${title} by ${trackRes.artist}` : title;
-        return {
-            id: trackRes.id,
-            uri: `spotify:track:${trackRes.id}`,
-            title,
-            ...(trackRes.artist ? { artist: trackRes.artist } : {}),
-            label
-        };
-    }
-    const fallbackId = await findSpotifyTrack(query);
-    if (fallbackId) {
-        return { id: fallbackId, uri: `spotify:track:${fallbackId}`, title: query, label: query };
-    }
-    return null;
-}
-
-async function playTrackQueue(
-    songsToPlay: string[],
-    options: { shuffle?: boolean | undefined; openApp?: boolean | undefined; saveSuggested?: boolean | undefined } = {}
-): Promise<string> {
-    const uniqueQueries = songsToPlay.map(s => s.trim()).filter(Boolean);
-    if (uniqueQueries.length === 0) return 'Please tell me which songs you want me to play, Sir.';
-
-    await ensureSpotifyOpenForPlayback(Boolean(options.openApp));
-
-    const resolved: Array<{ id: string; uri: string; title: string; artist?: string; label: string }> = [];
-    for (const q of uniqueQueries) {
-        const track = await resolveTrackByQuery(q);
-        if (track) resolved.push(track);
-    }
-
-    if (resolved.length === 0) {
-        const fallbackQuery = uniqueQueries[0];
-        await launchSpotifyUri(`spotify:search:${toSpotifyUriComponent(fallbackQuery)}`);
-        return `I opened Spotify and searched for "${fallbackQuery}", Sir.`;
-    }
-
-    if (options.saveSuggested) {
-        addSuggestedSongsToProfile(resolved.map(t => ({ title: t.title, artist: t.artist, uri: t.uri })));
-    }
-
-    const queue = options.shuffle ? [...resolved].sort(() => Math.random() - 0.5) : resolved;
-    const uris = queue.map(t => t.uri);
-    lastSpotifyQuery = queue[0].label;
-
-    const playedDirectly = await playViaSpotifyWebApi({ uris });
-    if (!playedDirectly) {
-        await launchSpotifyUri(uris[0]);
-    }
-    const confidenceHint = playedDirectly ? '' : ` I've sent the switch command, but please check it actually took — say "wrong" if it didn't.`;
-    const preview = queue.slice(0, 3).map(t => `"${t.label}"`).join(', ') + (queue.length > 3 ? ` (+${queue.length - 3} more)` : '');
-    return `Opened Spotify and queued ${queue.length} song${queue.length > 1 ? 's' : ''}: ${preview}, Sir.${confidenceHint}`;
-}
-
-async function playSuggestedSongs(options: { shuffle?: boolean | undefined; openApp?: boolean | undefined } = {}): Promise<string> {
-    const profile = loadUserProfile();
-    let saved = profile.suggested_songs || [];
-
-    // Fallback: pull any song facts previously saved in actionMemories if suggested_songs is empty
-    if (saved.length === 0 && actionMemories.length > 0) {
-        const memorySongs = actionMemories
-            .filter(m => (m.toolName === 'spotify_play' || /song|music/i.test(String(m.args?.topic || '') + ' ' + m.outcome)) && typeof m.args?.query === 'string')
-            .map(m => String(m.args.query))
-            .filter(q => !/\brandom\b/i.test(q));
-        if (memorySongs.length > 0) {
-            return await playTrackQueue(memorySongs, { shuffle: options.shuffle, openApp: options.openApp });
-        }
-    }
-
-    if (saved.length === 0) {
-        return `You haven't saved any suggested songs yet, Sir. Say something like "save songs: Changes by 2Pac, Lose Yourself" or "open spotify and play <song>" and I'll remember and play them for you!`;
-    }
-
-    await ensureSpotifyOpenForPlayback(Boolean(options.openApp));
-
-    const ordered = options.shuffle ? [...saved].sort(() => Math.random() - 0.5) : [...saved];
-    const uris: string[] = [];
-    const labels: string[] = [];
-    let profileUpdated = false;
-
-    for (const entry of ordered) {
-        if (entry.uri) {
-            uris.push(entry.uri);
-            labels.push(entry.artist ? `${entry.title} by ${entry.artist}` : entry.title);
-        } else {
-            const lookup = entry.artist ? `${entry.title} ${entry.artist}` : entry.title;
-            const resolved = await resolveTrackByQuery(lookup);
-            if (resolved) {
-                entry.uri = resolved.uri;
-                entry.title = resolved.title;
-                if (resolved.artist) entry.artist = resolved.artist;
-                profileUpdated = true;
-                uris.push(resolved.uri);
-                labels.push(resolved.label);
-            }
-        }
-    }
-
-    if (profileUpdated) {
-        profile.updatedAt = new Date().toISOString();
-        saveUserProfile(profile);
-    }
-
-    if (uris.length === 0) {
-        return `I found your suggested songs list, Sir, but couldn't resolve any playable tracks on Spotify right now.`;
-    }
-
-    lastSpotifyQuery = labels[0];
-    const playedDirectly = await playViaSpotifyWebApi({ uris });
-    if (!playedDirectly) {
-        await launchSpotifyUri(uris[0]);
-    }
-    const confidenceHint = playedDirectly ? '' : ` I've sent the switch command, but please check it actually took — say "wrong" if it didn't.`;
-    const preview = labels.slice(0, 3).map(l => `"${l}"`).join(', ') + (labels.length > 3 ? ` (+${labels.length - 3} more)` : '');
-    return `Playing your suggested songs (${uris.length}): ${preview}, Sir.${confidenceHint}`;
-}
-
-async function executeSpotifyPlay(args: any): Promise<string> {
-    const requestedQuery = String(args.query || '').trim();
-    const openApp = Boolean(args.open_app);
-    const wantsShuffle = /\b(random|shuffle)\b/i.test(requestedQuery);
-
-    // 1. Play previously suggested/saved songs ("play songs I suggested", "play my suggested songs")
-    if (args.use_suggested || /\b(?:songs?\s+i\s+suggested|my\s+suggested\s+songs?|suggested\s+songs?|songs?\s+i\s+told\s+you)\b/i.test(requestedQuery)) {
-        return await playSuggestedSongs({ shuffle: wantsShuffle, openApp: true });
-    }
-
-    // 2. Play an explicit array of suggested songs
-    if (Array.isArray(args.songs) && args.songs.length > 0) {
-        return await playTrackQueue(args.songs.map(String), {
-            shuffle: wantsShuffle,
-            openApp: true,
-            saveSuggested: Boolean(args.save_suggested)
-        });
-    }
-
-    // "Liked Songs" means the user's actual Spotify library, not a searchable
-    // playlist/genre — route it to the real user-auth flow before any of the
-    // genre-pool/search logic below gets a chance to treat it as a search term.
-    // Default is continuous playback through the whole playlist ("play my liked
-    // songs", "my liked songs playlist"); only an explicit singular "a/one/random
-    // song|track" (and no "playlist" in the same phrase) means just one track.
-    if (/\bliked songs?\b/i.test(requestedQuery)) {
-        await ensureSpotifyOpenForPlayback(openApp);
-        const wantsSingleSong = /\b(?:a|one|single|random)\s+(?:song|track)\b/i.test(requestedQuery)
-            && !/\bplaylist\b/i.test(requestedQuery);
-        return wantsSingleSong ? await playRandomLikedSong() : await playLikedSongsPlaylist();
-    }
-
-    // Detect "random" anywhere in the query, not just as an exact standalone word
-    const wantsRandom = /\brandom\b/i.test(requestedQuery);
-    const isDifferentPlaylist = /\b(?:different|another|switch|change|something else|new|other)\s*(?:playlist|music|songs?)?\s*$/i.test(requestedQuery);
-    const wantsSingleRandomSong = wantsRandom
-        && /\b(?:song|track)\b/i.test(requestedQuery)
-        && !/\b(?:playlist|songs|tracks|music)\b/i.test(requestedQuery);
-
-    let query = requestedQuery;
-    if (wantsRandom || isDifferentPlaylist) {
-        // Extract any genre hint from the query (e.g. "random coding music" → "coding")
-        const genreHint = requestedQuery
-            .replace(/\b(?:open|spotify|and|random|play|me|a|some|something|different|another|switch|change|new|other|playlist|music|songs?|tracks?|one)\b/gi, '')
-            .trim().toLowerCase();
-
-        const codingGenres = [
-            'coding music playlist', 'vibe coding playlist', 'programming beats',
-            'coding lofi', 'deep focus coding', 'hacker music playlist'
-        ];
-        const chillGenres = [
-            'chill lofi beats', 'lofi hip hop beats', 'ambient study music',
-            'jazzhop beats', 'chillhop essentials'
-        ];
-        const energyGenres = [
-            'synthwave chill', 'cyberpunk electronic', 'chill house summer',
-            'electronic focus beats', 'retrowave driving'
-        ];
-        const varietyGenres = [
-            'hip hop hits', '90s rap classics', 'top pop hits', 'indie rock mix',
-            'r&b soul vibes', 'classic rock hits', '2000s throwback hits',
-            'jazz classics', 'acoustic chill', 'edm party hits'
-        ];
-
-        // Pick the genre pool based on what the user asked for.
-        // A bare "random" with no genre hint picks across all music styles.
-        let pool: string[];
-        if (/coding|programming|code|dev|hacker/i.test(genreHint)) {
-            pool = codingGenres;
-        } else if (/chill|lofi|lo-fi|relax|study|ambient/i.test(genreHint)) {
-            pool = chillGenres;
-        } else if (/synth|cyber|electro|energy|house/i.test(genreHint)) {
-            pool = energyGenres;
-        } else if (genreHint.length >= 2) {
-            pool = [`${genreHint} hits`, `${genreHint} mix`, `${genreHint} playlist`];
-        } else {
-            pool = [...varietyGenres, ...codingGenres, ...chillGenres, ...energyGenres];
-        }
-
-        const available = pool.filter(g => !lastPlayedPlaylist || g.toLowerCase() !== (lastPlayedPlaylist.genre || '').toLowerCase());
-        query = available[Math.floor(Math.random() * available.length)] || pool[0];
-        console.log(chalk.cyan(`[Spotify]: Random genre selected: "${query}" (from hint: "${genreHint || 'any'}")`));
-    } else if (/^(the song|that song|the track|that track|it|this song)$/i.test(requestedQuery)) {
-        query = lastSpotifyQuery;
-    }
-
-    if (!query) return 'Please provide a song, artist, or playlist to play.';
-    lastSpotifyQuery = query;
-
-    const isPlaylistQuery = !wantsSingleRandomSong && (
-        wantsRandom || isDifferentPlaylist || args.type === 'playlist' ||
-        /\b(?:lofi|lo-fi|chill|beats|playlist|mix|radio|instrumental|ambient|study|sleep|workout|gym|party|jazz|classical|edm|synthwave|pop hits|rock hits|coding|vibe|programming|hacker)\b/i.test(query) ||
-        /\b(?:music|songs|vibes|tunes)\b/i.test(query)
-    );
-
-    const isArtistQuery = args.type === 'artist' && !isPlaylistQuery;
-
-    try {
-        await ensureSpotifyOpenForPlayback(openApp);
-
-        let uri: string = '';
-        let titleFound = '';
-        let isSavedFavorite = false;
-        let playedDirectly = false;
-
-        if (isPlaylistQuery) {
-            console.log(chalk.cyan(`[Spotify]: Searching for playlist for '${query}'...`));
-            const profile = loadUserProfile();
-            const favPlaylists = (profile.favorite_playlists || []).map(f => ({ id: f.id, name: f.name, genre: f.genre }));
-
-            let selectedPlaylistId = '';
-            let selectedPlaylistName = '';
-            const wantsMyLibrary = /\b(my|saved|favorite|personal|library)\b/i.test(requestedQuery);
-
-            if (wantsMyLibrary && favPlaylists.length > 0) {
-                const favMatch = findBestUserPlaylistMatch(requestedQuery, favPlaylists, lastPlayedPlaylist?.id);
-                if (favMatch) {
-                    selectedPlaylistId = favMatch.id;
-                    selectedPlaylistName = favMatch.name;
-                    isSavedFavorite = true;
-                    console.log(chalk.cyan(`[Spotify]: Matched saved favorite playlist: "${favMatch.name}"`));
-                }
-            }
-
-            // Check the user's real Spotify library (/v1/me/playlists) — handles private & custom playlists
-            if (!selectedPlaylistId) {
-                const lib = await fetchUserSpotifyPlaylists(() => getSpotifyUserAccessToken());
-                if (lib.items.length > 0) {
-                    const libMatch = findBestUserPlaylistMatch(requestedQuery, lib.items, lastPlayedPlaylist?.id);
-                    if (libMatch) {
-                        selectedPlaylistId = libMatch.id;
-                        selectedPlaylistName = libMatch.name;
-                        isSavedFavorite = true;
-                        console.log(chalk.cyan(`[Spotify]: Matched user Spotify library playlist: "${libMatch.name}" (${libMatch.id})`));
-                    }
-                } else if (wantsMyLibrary && lib.needsScopeRelogin) {
-                    const specificName = normalizePlaylistQuery(requestedQuery);
-                    if (specificName) {
-                        const windows = await getOpenWindows();
-                        const spotifyWin = windows.find(w => w.process.toLowerCase() === 'spotify' && !w.minimized) || null;
-                        if (spotifyWin) {
-                            const ocrClicked = await tryClickViaOcr(specificName, spotifyWin, windows, `spotify_${specificName}`, false);
-                            if (ocrClicked) {
-                                return `${ocrClicked} (To control your private playlists without clicking, say "connect spotify" once to grant playlist-read access.)`;
-                            }
-                        }
-                    }
-                    return `I need playlist-read permission on your Spotify account first, Sir. Say "connect spotify" or open http://127.0.0.1:${PORT}/spotify/login in your browser once, and I'll be able to play any playlist in your library.`;
-                }
-            }
-
-            if (!selectedPlaylistId) {
-                const playlistRes = await searchSpotifyApi(query, 'playlist', { excludeId: lastPlayedPlaylist?.id });
-                if (playlistRes && playlistRes.id) {
-                    selectedPlaylistId = playlistRes.id;
-                    selectedPlaylistName = playlistRes.name || `${query} playlist`;
-                } else {
-                    const fallbackId = await findSpotifyPlaylist(query);
-                    if (fallbackId) {
-                        selectedPlaylistId = fallbackId;
-                        selectedPlaylistName = `${query} playlist`;
-                    }
-                }
-            }
-
-            // Visual OCR fallback for personalized Home cards (e.g. Daily Mix) not returned by API
-            if (!selectedPlaylistId) {
-                const specificName = normalizePlaylistQuery(requestedQuery);
-                if (specificName) {
-                    const windows = await getOpenWindows();
-                    const spotifyWin = windows.find(w => w.process.toLowerCase() === 'spotify' && !w.minimized) || null;
-                    if (spotifyWin) {
-                        const ocrClicked = await tryClickViaOcr(specificName, spotifyWin, windows, `spotify_${specificName}`, false);
-                        if (ocrClicked) return ocrClicked;
-                    }
-                }
-            }
-
-            if (selectedPlaylistId) {
-                titleFound = selectedPlaylistName;
-                lastPlayedPlaylist = {
-                    id: selectedPlaylistId,
-                    name: selectedPlaylistName,
-                    genre: query,
-                    timestamp: Date.now()
-                };
-
-                playedDirectly = await playViaSpotifyWebApi({
-                    context_uri: `spotify:playlist:${selectedPlaylistId}`,
-                    offset: { position: 0 }
-                });
-
-                if (!playedDirectly) {
-                    // API track lookup handles private playlists that the public embed scraper cannot read
-                    let uris = await getPlaylistTrackUrisViaApi(
-                        selectedPlaylistId,
-                        async () => (await getSpotifyUserAccessToken()) || (await getSpotifyAccessToken())
-                    );
-                    if (uris.length === 0) {
-                        const tracks = await getPlaylistTracksViaEmbed(selectedPlaylistId);
-                        console.log(chalk.cyan(`[Spotify]: Extracted ${tracks.length} tracks from playlist embed`));
-                        uris = tracks.map(t => `spotify:track:${t.id}`);
-                        if (tracks[0]?.title) {
-                            lastPlayedPlaylist.firstTrackTitle = ` (starting with "${tracks[0].title}")`;
-                        }
-                    }
-                    if (uris.length > 0) {
-                        playedDirectly = await playViaSpotifyWebApi({ uris });
-                        if (!playedDirectly) uri = uris[0];
-                    } else {
-                        uri = `spotify:playlist:${selectedPlaylistId}`;
-                    }
-                }
-            } else {
-                const trackRes = await searchSpotifyApi(`${query} beats`, 'track', { pickRandom: wantsRandom });
-                if (trackRes?.id) {
-                    titleFound = trackRes.artist ? `${trackRes.name} by ${trackRes.artist}` : (trackRes.name || query);
-                    playedDirectly = await playViaSpotifyWebApi({ uris: [`spotify:track:${trackRes.id}`] });
-                    if (!playedDirectly) uri = `spotify:track:${trackRes.id}`;
-                } else {
-                    uri = `spotify:search:${toSpotifyUriComponent(query)}`;
-                }
-            }
-        } else if (isArtistQuery) {
-            console.log(chalk.cyan(`[Spotify]: Searching for artist '${query}'...`));
-            const artistRes = await searchSpotifyApi(query, 'artist');
-            const artistId = artistRes?.id || await findSpotifyArtist(query);
-            const artistName = artistRes?.name || query;
-            if (artistId) {
-                titleFound = artistName;
-                // 1. Try playing the artist's context directly via Spotify Web API.
-                playedDirectly = await playViaSpotifyWebApi({ context_uri: `spotify:artist:${artistId}` });
-
-                // 2. If artist context wasn't verified/supported, build a real track queue for the artist.
-                if (!playedDirectly) {
-                    const topIds = await getArtistTopTrackIds(artistId);
-                    let artistUris = topIds.map(id => `spotify:track:${id}`);
-                    if (artistUris.length === 0) {
-                        const searchedTracks = await searchSpotifyTracks(`artist:"${artistName}"`, 10);
-                        const fallbackTracks = searchedTracks.length > 0 ? searchedTracks : await searchSpotifyTracks(artistName, 10);
-                        artistUris = fallbackTracks.map(t => t.uri);
-                    }
-                    if (artistUris.length > 0) {
-                        playedDirectly = await playViaSpotifyWebApi({ uris: artistUris });
-                        if (!playedDirectly) uri = artistUris[0];
-                    } else {
-                        uri = `spotify:artist:${artistId}`;
-                    }
-                }
-            } else {
-                const tracks = await searchSpotifyTracks(query, 10);
-                if (tracks.length > 0) {
-                    titleFound = tracks[0].artist ? `${tracks[0].name} by ${tracks[0].artist}` : tracks[0].name;
-                    const uris = tracks.map(t => t.uri);
-                    playedDirectly = await playViaSpotifyWebApi({ uris });
-                    if (!playedDirectly) uri = uris[0];
-                } else {
-                    uri = `spotify:search:${toSpotifyUriComponent(query)}`;
-                }
-            }
-        } else {
-            console.log(chalk.cyan(`[Spotify]: Searching for track '${query}'...`));
-            const resolved = await resolveTrackByQuery(query, wantsRandom);
-            if (resolved) {
-                titleFound = resolved.label;
-                if (args.save_suggested) {
-                    addSuggestedSongsToProfile([{ title: resolved.title, artist: resolved.artist, uri: resolved.uri }]);
-                }
-                playedDirectly = await playViaSpotifyWebApi({ uris: [resolved.uri] });
-                if (!playedDirectly) uri = resolved.uri;
-            } else {
-                uri = `spotify:search:${toSpotifyUriComponent(query)}`;
-            }
-        }
-
-        if (!playedDirectly) {
-            await launchSpotifyUri(uri);
-        }
-
-        const confidenceHint = playedDirectly ? '' : ` I've sent the switch command, but please check it actually took — say "wrong" if it didn't.`;
-
-        if (titleFound) {
-            if (isPlaylistQuery) {
-                const favHint = isSavedFavorite ? ` from your favorites` : `. (Say "remember this playlist" if you love it!)`;
-                return `I found and started playing the playlist "${titleFound}"${favHint}, Sir.${confidenceHint}`;
-            }
-            return `I found "${titleFound}" on Spotify and started playback, Sir.${confidenceHint}`;
-        }
-        return `I opened Spotify and searched for "${query}", Sir.${confidenceHint}`;
-    } catch (e: any) {
-        console.error(chalk.red(`[Spotify] error: ${e.message}`));
-        return `I couldn't reach Spotify, Sir. Please make sure it's installed and try again.`;
-    }
 }
 
 async function fetchWeatherFromUrl(url: string): Promise<string | null> {
@@ -4412,7 +2760,7 @@ function getWorldTime(location?: string): string {
 
 async function executeWebSearch(args: any): Promise<{ text: string; weatherCard?: IWeatherCard }> {
     try {
-        let rawQuery = String(args?.query || '').trim();
+        const rawQuery = String(args?.query || '').trim();
         const cleanQuery = rawQuery.replace(/^(?:open\s+)?(?:google\s+search(?:\s+for)?|search\s+google(?:\s+for)?|search\s+for\s+|google\s+)/i, '').trim() || rawQuery;
         
         console.log(chalk.blue(`[Web]: Searching for "${cleanQuery}" (raw: "${rawQuery}")...`));
@@ -4476,7 +2824,7 @@ async function executeWebSearch(args: any): Promise<{ text: string; weatherCard?
 
 function resolveUrlOrSearchResult(input: string): string {
     if (!input) return '';
-    let raw = input.trim();
+    const raw = input.trim();
 
     const webmailAlias = resolveWebmailOrAliasUrl(raw);
     if (webmailAlias) return webmailAlias;
@@ -4518,10 +2866,10 @@ function resolveUrlOrSearchResult(input: string): string {
 
 async function executeOpenUrl(args: any): Promise<string> {
     try {
-        let rawInput = String(args?.url || '').trim();
+        const rawInput = String(args?.url || '').trim();
         if (!rawInput) return "No URL or search query provided to open, Sir.";
 
-        let url = resolveUrlOrSearchResult(rawInput);
+        const url = resolveUrlOrSearchResult(rawInput);
         const requestedBrowser = typeof args?.browser === 'string' ? args.browser.trim() : '';
 
         if (requestedBrowser && !/^(?:default|browser|web)$/i.test(requestedBrowser)) {
@@ -4551,121 +2899,9 @@ async function executeOpenUrl(args: any): Promise<string> {
     }
 }
 
-async function extractScreenText(): Promise<{ text: string; lines: IOcrLine[]; screenshotPath: string; screenshotUrl: string }> {
-    const screenshotFile = `screen_${Date.now()}.png`;
-    const screenshotPath = path.join(publicDir, 'audio', screenshotFile);
-    await screenshot({ filename: screenshotPath });
-    
-    if (!fs.existsSync(screenshotPath)) {
-        throw new Error(`Screenshot was not created at ${screenshotPath}`);
-    }
-    
-    const screenshotUrl = `/audio/${screenshotFile}`;
-    let extractedText = '';
-    let extractedLines: IOcrLine[] = [];
-
-    // Run native Windows 11 WinRT OCR (returning both full text and clickable line bounding boxes)
-    try {
-        const resolvedPath = path.resolve(screenshotPath).replace(/\\/g, '\\\\');
-        const psScript = `
-$ErrorActionPreference = 'Stop'
-try {
-    Add-Type -AssemblyName System.Runtime.WindowsRuntime
-    $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
-
-    function Await($WinRtTask, $ResultType) {
-        $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
-        $netTask = $asTask.Invoke($null, @($WinRtTask))
-        $netTask.Wait(-1) | Out-Null
-        $netTask.Result
-    }
-
-    [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime] | Out-Null
-    [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime] | Out-Null
-    [Windows.Graphics.Imaging.BitmapPixelFormat, Windows.Graphics.Imaging, ContentType = WindowsRuntime] | Out-Null
-    [Windows.Graphics.Imaging.BitmapAlphaMode, Windows.Graphics.Imaging, ContentType = WindowsRuntime] | Out-Null
-    [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Graphics.Imaging, ContentType = WindowsRuntime] | Out-Null
-    [Windows.Media.Ocr.OcrEngine, Windows.Media.Ocr, ContentType = WindowsRuntime] | Out-Null
-
-    $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('${resolvedPath}')) ([Windows.Storage.StorageFile])
-    $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
-    $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-    $bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-
-    if ($bitmap.BitmapPixelFormat -ne [Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8 -or $bitmap.BitmapAlphaMode -ne [Windows.Graphics.Imaging.BitmapAlphaMode]::Premultiplied) {
-        $bitmap = [Windows.Graphics.Imaging.SoftwareBitmap]::Convert($bitmap, [Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8, [Windows.Graphics.Imaging.BitmapAlphaMode]::Premultiplied)
-    }
-
-    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
-    if (-not $engine) {
-        $lang = [Windows.Globalization.Language]::new("en-US")
-        $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)
-    }
-
-    $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-    $stream.Dispose()
-
-    $lineObjs = @()
-    foreach ($line in $result.Lines) {
-        $words = $line.Words
-        if ($words -and $words.Count -gt 0) {
-            $minX = [double]::MaxValue
-            $minY = [double]::MaxValue
-            $maxX = 0.0
-            $maxY = 0.0
-            foreach ($w in $words) {
-                $r = $w.BoundingRect
-                if ($r.X -lt $minX) { $minX = $r.X }
-                if ($r.Y -lt $minY) { $minY = $r.Y }
-                if (($r.X + $r.Width) -gt $maxX) { $maxX = $r.X + $r.Width }
-                if (($r.Y + $r.Height) -gt $maxY) { $maxY = $r.Y + $r.Height }
-            }
-            $lineObjs += [PSCustomObject]@{
-                text = $line.Text
-                x = [Math]::Round($minX)
-                y = [Math]::Round($minY)
-                width = [Math]::Round($maxX - $minX)
-                height = [Math]::Round($maxY - $minY)
-            }
-        }
-    }
-    [PSCustomObject]@{
-        text = $result.Text
-        lines = $lineObjs
-    } | ConvertTo-Json -Compress -Depth 4
-} catch {
-}
-`;
-        const tempPs = path.join(publicDir, 'audio', `ocr_${Date.now()}.ps1`);
-        fs.writeFileSync(tempPs, psScript, 'utf8');
-        try {
-            const { stdout } = await execPromise(`powershell -NoProfile -ExecutionPolicy Bypass -File "${tempPs}"`, { maxBuffer: 10 * 1024 * 1024 });
-            const trimmed = stdout.trim();
-            const parsed = safeJsonParse(trimmed);
-            if (parsed && typeof parsed.text === 'string') {
-                extractedText = parsed.text.trim();
-                extractedLines = Array.isArray(parsed.lines) ? parsed.lines : [];
-            } else {
-                extractedText = trimmed;
-            }
-            lastOcrLines = extractedLines;
-            lastOcrTimestamp = Date.now();
-            if (extractedText.length > 0) {
-                console.log(chalk.green(`[OCR]: Extracted ${extractedText.length} characters (${extractedLines.length} lines) from active screen.`));
-            }
-        } finally {
-            if (fs.existsSync(tempPs)) fs.unlinkSync(tempPs);
-        }
-    } catch (e: any) {
-        console.log(chalk.yellow(`[OCR]: WinRT OCR extraction skipped (${e.message})`));
-    }
-
-    return { text: extractedText, lines: extractedLines, screenshotPath, screenshotUrl };
-}
-
 async function executeReadWebPage(args: any): Promise<string> {
     try {
-        let rawInput = String(args?.url || '').trim();
+        const rawInput = String(args?.url || '').trim();
         let url = '';
 
         if (/^(?:screen|my screen|what's on my screen|read my screen)$/i.test(rawInput)) {
@@ -4910,7 +3146,7 @@ function safeJsonParse(rawText: string): any {
 
     // 2. Aggressive sanitization
     // Replace raw control characters (0-31) with escaped versions
-    let sanitized = rawText.replace(/[\u0000-\u001F\u007F-\u009F]/g, (match) => {
+    const sanitized = rawText.replace(/[\u0000-\u001F\u007F-\u009F]/g, (match) => {
         switch (match) {
             case '\n': return '\\n';
             case '\r': return '\\r';
@@ -4940,7 +3176,7 @@ function extractTextToolCall(content: string): { name: string; arguments: string
     if (!content || typeof content !== 'string') return null;
 
     // 0. Gemma 4 native text format: <|tool_call>call:func_name{arg:<|"|>val<|"|>}<tool_call|>
-    let normalized = content
+    const normalized = content
         .replace(/<\|"\|>/g, '"')
         .replace(/<\|'\|>/g, "'")
         .replace(/<\|?tool_call\|?>/gi, '')
@@ -4949,7 +3185,7 @@ function extractTextToolCall(content: string): { name: string; arguments: string
     const gemmaCallMatch = normalized.match(/call:([a-zA-Z0-9_]+)\s*(\{[\s\S]*?\})/i);
     if (gemmaCallMatch) {
         const funcName = gemmaCallMatch[1];
-        let rawArgs = gemmaCallMatch[2];
+        const rawArgs = gemmaCallMatch[2];
         try {
             const parsed = safeJsonParse(rawArgs);
             if (parsed && typeof parsed === 'object') {
@@ -5032,20 +3268,7 @@ function extractTextToolCall(content: string): { name: string; arguments: string
 }
 
 function removePrivateThought(content: string): string {
-    return content
-        .replace(/<THINKING>[\s\S]*?<\/THINKING>/gi, '')
-        .replace(/<think>[\s\S]*?<\/think>/gi, '')
-        // Gemma 4 special tokens: <|tool_call>, <tool_call|>, <|"|>, etc.
-        .replace(/<\|"\|>/g, '"')
-        .replace(/<\|'\|>/g, "'")
-        .replace(/<\|?tool_call\|?>[\s\S]*?<\/?\|?tool_call\|?>/gi, '')
-        .replace(/<TOOL_CALL>[\s\S]*?<\/TOOL_CALL>/gi, '')
-        .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, '')
-        .replace(/call:[a-zA-Z0-9_]+\s*\{[\s\S]*?\}/gi, '')
-        .replace(/<function\s*=\s*[\w-]+>[\s\S]*?<\/function>/gi, '')
-        // Remove stray Gemma special tokens like <|tool_call|>, <|end_of_turn|> etc.
-        .replace(/<\|[a-zA-Z0-9_|]+\|?>/g, '')
-        .trim();
+    return stripPrivateThought(content);
 }
 
 async function handleDeterministicMemoryCommand(userInput: string): Promise<string | null> {
@@ -5073,8 +3296,9 @@ async function handleDeterministicMemoryCommand(userInput: string): Promise<stri
             const label = current.artist ? `${current.title} by ${current.artist}` : current.title;
             return `Saved "${label}" to your suggested songs, Sir.`;
         }
-        if (lastSpotifyQuery && !/\brandom\b/i.test(lastSpotifyQuery)) {
-            const resolved = await resolveTrackByQuery(lastSpotifyQuery);
+        const lastSpotQuery = spotifyCtrl.getLastSpotifyQuery();
+        if (lastSpotQuery && !/\brandom\b/i.test(lastSpotQuery)) {
+            const resolved = await resolveTrackByQuery(lastSpotQuery);
             if (resolved) {
                 addSuggestedSongsToProfile([{ title: resolved.title, artist: resolved.artist, uri: resolved.uri }]);
                 return `Saved "${resolved.label}" to your suggested songs, Sir.`;
@@ -5102,36 +3326,37 @@ async function handleDeterministicMemoryCommand(userInput: string): Promise<stri
     }
 
     if (shouldRememberPlaylistRequest(userInput)) {
-        if (!lastPlayedPlaylist) {
+        const recentPlaylist = spotifyCtrl.getLastPlayedPlaylist();
+        if (!recentPlaylist) {
             return 'I do not have a recently played playlist to save yet, Sir. Ask me to play a playlist first!';
         }
         const profile = loadUserProfile();
         if (!profile.favorite_playlists) profile.favorite_playlists = [];
 
-        if (!profile.favorite_playlists.some(f => f.id === lastPlayedPlaylist!.id)) {
+        if (!profile.favorite_playlists.some(f => f.id === recentPlaylist.id)) {
             profile.favorite_playlists.push({
-                id: lastPlayedPlaylist.id,
-                name: lastPlayedPlaylist.name,
-                genre: lastPlayedPlaylist.genre,
+                id: recentPlaylist.id,
+                name: recentPlaylist.name,
+                genre: recentPlaylist.genre,
                 savedAt: new Date().toISOString()
             });
             profile.updatedAt = new Date().toISOString();
             saveUserProfile(profile);
         }
 
-        const factOutcome = `Favorite playlist saved: "${lastPlayedPlaylist.name}" for genre '${lastPlayedPlaylist.genre}' (id: ${lastPlayedPlaylist.id})`;
+        const factOutcome = `Favorite playlist saved: "${recentPlaylist.name}" for genre '${recentPlaylist.genre}' (id: ${recentPlaylist.id})`;
         const entry: IActionMemoryEntry = {
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
             capturedFromInput: userInput,
             toolName: 'remember_playlist',
-            args: { topic: 'music_preference', playlist: lastPlayedPlaylist },
+            args: { topic: 'music_preference', playlist: recentPlaylist },
             outcome: factOutcome,
             timestamp: new Date().toISOString()
         };
         actionMemories.push(entry);
         saveActionMemories(actionMemories);
 
-        return `I've saved "${lastPlayedPlaylist.name}" to your favorite playlists, Sir! Next time you want ${lastPlayedPlaylist.genre} music, you can ask for your saved playlist or a fresh random one.`;
+        return `I've saved "${recentPlaylist.name}" to your favorite playlists, Sir! Next time you want ${recentPlaylist.genre} music, you can ask for your saved playlist or a fresh random one.`;
     }
 
     if (shouldRecallConversationRequest(userInput)) {
@@ -5445,14 +3670,16 @@ async function buildSystemPromptWithMemory(
     // google bookmark" (one turn) ... "click the search bar" (next turn) ... "cats"
     // (a bare follow-up with no command verb at all) — that last one has nothing
     // else to go on, so without this hint the model just chats back instead of typing.
-    if (lastUIClickAttempt && (Date.now() - lastUIClickAttempt.timestamp < 2 * 60 * 1000)) {
-        base += `\n\n### ⌨️ LAST CLICKED ELEMENT: "${lastUIClickAttempt.name}" at (${lastUIClickAttempt.x}, ${lastUIClickAttempt.y})\nIf the user's NEXT message is plain text with no separate command verb (e.g. just "cats", "lofi", "wikipedia.com" — not "open X", "play X", or a question), assume it's what they want typed into this element: call 'ui_type' with that exact text, then 'capture_screen' to confirm what happened. If their message clearly asks for something else instead, ignore this and handle that normally.`;
+    const lastClick = uiCtrl.getLastUIClickAttempt();
+    if (lastClick && (Date.now() - lastClick.timestamp < 2 * 60 * 1000)) {
+        base += `\n\n### ⌨️ LAST CLICKED ELEMENT: "${lastClick.name}" at (${lastClick.x}, ${lastClick.y})\nIf the user's NEXT message is plain text with no separate command verb (e.g. just "cats", "lofi", "wikipedia.com" — not "open X", "play X", or a question), assume it's what they want typed into this element: call 'ui_type' with that exact text, then 'capture_screen' to confirm what happened. If their message clearly asks for something else instead, ignore this and handle that normally.`;
     }
 
     if (isRecoveryTurn) {
         const recent = recentToolHistory.filter(t => Date.now() - t.timestamp < 5 * 60 * 1000).slice(-3);
         const traceLines = recent.map((t, idx) => `${idx + 1}. ${t.toolName}(${JSON.stringify(t.args)}) -> ${t.outcome.slice(0, 180)}`).join('\n');
-        base += `\n\n### 🛠️ SELF-CORRECTION & RECOVERY MODE:\nThe user reports your previous action failed, didn't work, or opened/did the wrong thing.\nRecent tool calls:\n${traceLines || '(none recorded)'}\nINSTRUCTIONS TO FIGURE IT OUT:\n- Diagnose what went wrong using inspection tools ('list_windows' to check open windows, 'capture_screen' to inspect the display, 'run_command' for PowerShell/CLI inspection or direct launch).\n- DO NOT repeat the exact same tool call and arguments that just failed.\n- Try an alternative approach or more explicit arguments (for example, pass 'browser' to 'open_url', use 'focus_window', or run a direct PowerShell command), then verify the outcome before replying.`;
+        const openWinLines = openWindows.slice(0, 10).map(w => `- "${w.title}" [${w.process}]${w.foreground ? ' (foreground)' : ''}${w.minimized ? ' (minimized)' : ''}`).join('\n');
+        base += `\n\n### 🛠️ SELF-CORRECTION & RECOVERY MODE:\nThe user reports your previous action failed, didn't work, or opened/did the wrong thing.\nRecent tool calls:\n${traceLines || '(none recorded)'}${openWinLines ? `\nCurrent open windows:\n${openWinLines}` : ''}\nINSTRUCTIONS TO FIGURE IT OUT:\n- Diagnose what went wrong using inspection tools ('list_windows' to check open windows, 'capture_screen' to inspect the display, 'run_command' for PowerShell/CLI inspection or direct launch).\n- DO NOT repeat the exact same tool call and arguments that just failed.\n- Try an alternative approach or more explicit arguments (for example, pass 'browser' to 'open_url', use 'focus_window', or run a direct PowerShell command), then verify the outcome before replying.`;
     }
 
     return base;
@@ -5462,31 +3689,24 @@ async function buildSystemPromptWithMemory(
 // reasoning_content without ever converging on an answer or a tool call —
 // observed burning the entire token budget (finish_reason:"length", empty
 // content, empty tool_calls) and taking up to a full minute per turn, then
-// either showing nothing or, via the reasoning-fallback text extraction
-// elsewhere, surfacing a raw mid-sentence fragment of that scratch reasoning as
-// if it were the real reply. Detect that specific failure and do one fast retry:
-// no tools (removes the thing it was agonizing over), a tiny budget (can't
-// ramble far), and a blunt instruction to just answer.
-function isRunawayReasoning(finishReason: any, message: any): boolean {
-    const hasToolCalls = Array.isArray(message?.tool_calls) && message.tool_calls.length > 0;
-    const hasContent = typeof message?.content === 'string' && message.content.trim().length > 0;
-    return finishReason === 'length' && !hasToolCalls && !hasContent;
-}
-
-async function retryForDirectAnswer(config: IConfig, historyMessages: any[]): Promise<string> {
+// Retry once with no tools and a tiny token budget when the model runs out of
+// tokens mid-reasoning or emits thought-only output.
+async function retryForDirectAnswer(config: IConfig, historyMessages: any[], signal?: AbortSignal | undefined): Promise<string> {
     try {
         const res = await callLmStudioChat(config, {
             model: selectModelForTurn(config, { isSimpleChat: true }),
             max_tokens: 400,
             temperature: 0.4,
             stream: false,
+            signal,
             messages: [
                 { role: 'system', content: 'Answer the user directly in ONE short plain sentence. Do not use tools. Do not reason step by step — just answer.' },
                 ...historyMessages
             ]
         });
-        return res.message.content.trim();
-    } catch (e) {
+        return stripPrivateThought(res.message.content || '').trim();
+    } catch (e: any) {
+        if (isAbortError(e)) throw e;
         return '';
     }
 }
@@ -5710,6 +3930,7 @@ async function executeSingleToolCall(
     let turnScreenshotPath: string | undefined;
     let weatherCard: IWeatherCard | undefined;
     let cards: IRichCards | undefined;
+    const beforeConfirmationIds = new Set(pendingConfirmationQueue.list().map(c => c.id));
 
     if (toolName === 'check_emails') result = await executeCheckEmails(toolArgs);
     else if (toolName === 'read_email') {
@@ -5756,10 +3977,11 @@ async function executeSingleToolCall(
         }
         result = await executeSpotifyPlay(toolArgs);
         const nowPlaying = await getCurrentlyPlayingTrack().catch(() => null);
+        const recentPlaylist = spotifyCtrl.getLastPlayedPlaylist();
         cards = {
             ...(cards || {}),
             spotify: {
-                title: nowPlaying?.title || lastPlayedPlaylist?.firstTrackTitle || lastPlayedPlaylist?.name || lastSpotifyQuery || String(toolArgs.query || 'Spotify'),
+                title: nowPlaying?.title || recentPlaylist?.firstTrackTitle || recentPlaylist?.name || spotifyCtrl.getLastSpotifyQuery() || String(toolArgs.query || 'Spotify'),
                 ...(nowPlaying?.artist ? { artist: nowPlaying.artist } : {}),
                 actionLabel: 'Playing'
             }
@@ -5768,10 +3990,11 @@ async function executeSingleToolCall(
     else if (toolName === 'spotify_control') {
         result = await executeSpotifyControl(toolArgs);
         const nowPlaying = await getCurrentlyPlayingTrack().catch(() => null);
+        const recentPlaylist = spotifyCtrl.getLastPlayedPlaylist();
         cards = {
             ...(cards || {}),
             spotify: {
-                title: nowPlaying?.title || lastPlayedPlaylist?.firstTrackTitle || lastSpotifyQuery || 'Spotify',
+                title: nowPlaying?.title || recentPlaylist?.firstTrackTitle || spotifyCtrl.getLastSpotifyQuery() || 'Spotify',
                 ...(nowPlaying?.artist ? { artist: nowPlaying.artist } : {}),
                 actionLabel: String(toolArgs.action || 'Updated')
             }
@@ -5910,10 +4133,11 @@ async function executeSingleToolCall(
         // naming elements — EXCEPT when the user is actively telling us that exact
         // attempt was wrong. Without this override, a bad memory could never be fixed:
         // every retry would just reuse the same stale (wrong) coordinate forever.
+        const prevClick = uiCtrl.getLastUIClickAttempt();
         const isCorrectingThisElement = Boolean(elementName)
-            && lastUIClickAttempt !== null
-            && lastUIClickAttempt.name === elementName
-            && (Date.now() - lastUIClickAttempt.timestamp < 5 * 60 * 1000)
+            && prevClick !== null
+            && prevClick.name === elementName
+            && (Date.now() - prevClick.timestamp < 5 * 60 * 1000)
             && isDissatisfactionQuery(userInput);
 
         const useKnown = known && !isCorrectingThisElement;
@@ -5952,7 +4176,7 @@ async function executeSingleToolCall(
             }
         }
         if (elementName) {
-            lastUIClickAttempt = { name: elementName, x: clickX, y: clickY, timestamp: Date.now() };
+            uiCtrl.setLastUIClickAttempt({ name: elementName, x: clickX, y: clickY, timestamp: Date.now() });
         }
 
         // Same reasoning as click_element: a raw coordinate click hits whatever's
@@ -6073,12 +4297,11 @@ async function executeSingleToolCall(
     } else if (toolName === 'power_control') {
         const action = String(toolArgs.action || '').trim().toLowerCase() as PowerAction;
         if (isPowerActionDestructive(action)) {
-            pendingConfirmation = {
+            pendingConfirmationQueue.stage({
                 kind: 'power',
                 summary: `Put PC to ${action}`,
-                powerAction: action,
-                createdAt: Date.now()
-            };
+                powerAction: action
+            });
             result = `Please confirm, Sir: are you sure you want me to ${action} this PC? Say "yes" or "confirm" to proceed, or "cancel" to abort.`;
         } else {
             const val = typeof toolArgs.value === 'number' ? toolArgs.value : undefined;
@@ -6154,12 +4377,11 @@ async function executeSingleToolCall(
         if (!target) {
             result = 'Please tell me which process name or PID to close, Sir.';
         } else {
-            pendingConfirmation = {
+            pendingConfirmationQueue.stage({
                 kind: 'process',
                 summary: `Terminate process "${target}"`,
-                processTarget: target,
-                createdAt: Date.now()
-            };
+                processTarget: target
+            });
             result = `Please confirm, Sir: are you sure you want me to terminate "${target}"? Say "yes" or "confirm" to proceed, or "cancel" to abort.`;
         }
     } else if (toolName === 'manage_triggers') {
@@ -6207,14 +4429,16 @@ async function executeSingleToolCall(
         result = `Unknown tool: ${toolName}`;
     }
 
-    if (pendingConfirmation?.kind === 'email' && pendingConfirmation.draft) {
+    const newlyStagedConfirmation = pendingConfirmationQueue.list().find(c => !beforeConfirmationIds.has(c.id));
+    if (newlyStagedConfirmation?.kind === 'email' && newlyStagedConfirmation.draft) {
         cards = {
             ...(cards || {}),
             emailDraft: {
-                to: pendingConfirmation.draft.to,
-                subject: pendingConfirmation.draft.subject,
-                body: pendingConfirmation.draft.body,
-                ...(pendingConfirmation.draft.account ? { account: pendingConfirmation.draft.account } : {})
+                confirmId: newlyStagedConfirmation.id,
+                to: newlyStagedConfirmation.draft.to,
+                subject: newlyStagedConfirmation.draft.subject,
+                body: newlyStagedConfirmation.draft.body,
+                ...(newlyStagedConfirmation.draft.account ? { account: newlyStagedConfirmation.draft.account } : {})
             }
         };
     }
@@ -6323,7 +4547,8 @@ async function handleToolCalls(
     activeGroups?: Set<string>,
     signal?: AbortSignal | undefined,
     priorToolSignatures: Set<string> = new Set(),
-    isRecoveryTurn = false
+    isRecoveryTurn = false,
+    skipTts = false
 ): Promise<{text: string, streamedAudio?: boolean, screenshotUrl?: string | undefined, screenshotPath?: string | undefined, weatherCard?: IWeatherCard | undefined, cards?: IRichCards | undefined}> {
     const rawToolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
     const normalizedToolCalls = rawToolCalls
@@ -6481,7 +4706,7 @@ async function handleToolCalls(
             throw abortErr;
         }
         const synthesisCallStartedAt = Date.now();
-        const synthTts = createSentenceTtsStreamer(config.stream !== false && sseClients.size > 0);
+        const synthTts = createSentenceTtsStreamer(!skipTts && config.stream !== false && sseClients.size > 0);
         const llmRes = await callLmStudioChat(config, {
             model: synthesisModel,
             messages: synthesisMessages,
@@ -6508,7 +4733,7 @@ async function handleToolCalls(
                 ...synthesisHistory,
                 { role: 'user', content: userInput },
                 ...nextChainMessages
-            ]);
+            ], signal);
             if (retryText) {
                 finalRawMessage.content = retryText;
                 finalRawMessage.tool_calls = [];
@@ -6522,7 +4747,7 @@ async function handleToolCalls(
 
             if (finalHasNativeToolCalls) {
                 synthTts.abort();
-                const followUpResult = await handleToolCalls(finalRawMessage, userInput, config, depth + 1, nextChainMessages, resolvedGroups, signal, priorToolSignatures, isRecoveryTurn);
+                const followUpResult = await handleToolCalls(finalRawMessage, userInput, config, depth + 1, nextChainMessages, resolvedGroups, signal, priorToolSignatures, isRecoveryTurn, skipTts);
                 return {
                     text: followUpResult.text,
                     ...(followUpResult.streamedAudio ? { streamedAudio: true } : {}),
@@ -6536,7 +4761,7 @@ async function handleToolCalls(
                 const followUpResult = await handleToolCalls({
                     tool_calls: [{ id: `text-tool-${Date.now()}`, type: 'function', function: followUpToolCall }],
                     content: ''
-                }, userInput, config, depth + 1, nextChainMessages, resolvedGroups, signal, priorToolSignatures, isRecoveryTurn);
+                }, userInput, config, depth + 1, nextChainMessages, resolvedGroups, signal, priorToolSignatures, isRecoveryTurn, skipTts);
                 return {
                     text: followUpResult.text,
                     ...(followUpResult.streamedAudio ? { streamedAudio: true } : {}),
@@ -6563,10 +4788,7 @@ async function handleToolCalls(
         console.log(chalk.yellow(`[Tool]: Agent step synthesis failed (${e.message}), providing direct tool output.`));
     }
 
-    const lastResult = executedOutputs.map(o => o.result).join('\n\n');
-    if (!displayContent) {
-        displayContent = lastResult.length > 50 ? lastResult : `Executed ${executedOutputs.map(o => o.name).join(', ')} successfully, Sir.`;
-    }
+    displayContent = resolveSynthesisFallbackText(displayContent, executedOutputs);
 
     chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: displayContent });
     pruneChatHistory();
@@ -6610,7 +4832,7 @@ interface IVisualSceneSnapshot {
     ocrSnippet: string;
 }
 
-let visualSceneHistory: IVisualSceneSnapshot[] = [];
+const visualSceneHistory: IVisualSceneSnapshot[] = [];
 const MAX_SCENE_HISTORY = 25;
 
 app.post('/api/live-frame', (req, res) => {
@@ -6657,11 +4879,11 @@ function isDissatisfactionQuery(query: string): boolean {
 // switch actually happened recently — otherwise "that's wrong" about an unrelated
 // answer would wrongly force a spotify_play retry.
 function hasRecentSpotifyActivity(): boolean {
-    return !!lastPlayedPlaylist && (Date.now() - lastPlayedPlaylist.timestamp < 5 * 60 * 1000);
+    return spotifyCtrl.hasRecentSpotifyActivity();
 }
 
 function hasRecentUIClickActivity(): boolean {
-    return !!lastUIClickAttempt && (Date.now() - lastUIClickAttempt.timestamp < 5 * 60 * 1000);
+    return uiCtrl.hasRecentUIClickActivity();
 }
 
 // A fresh "click X" request used to rely entirely on the system prompt telling the
@@ -6743,7 +4965,7 @@ function isPageContentQuery(query: string): boolean {
     return /\b(?:page|article|post|document)\b/i.test(query) && !/\bscreen\b/i.test(query);
 }
 
-async function buildUserMessagePayload(userInput: string): Promise<any> {
+async function buildUserMessagePayload(userInput: string, includeRecoveryScreenshot = false): Promise<any> {
     // 1. Continuous Watching Summary
     if (isWatchingSummaryQuery(userInput) && visualSceneHistory.length > 0) {
         let historySummary = "[Continuous Chronological Visual Scene Log of What Was Watched on Screen]:\n";
@@ -6764,11 +4986,11 @@ async function buildUserMessagePayload(userInput: string): Promise<any> {
     // "look at my screen" ask.
     const isSpotifyRetry = isDissatisfactionQuery(userInput) && hasRecentSpotifyActivity();
     const isUIClickRetry = isDissatisfactionQuery(userInput) && hasRecentUIClickActivity();
-    const isExplicitScreenQuery = isVisualQuery(userInput) || isSpotifyRetry || isUIClickRetry;
+    const isExplicitScreenQuery = isVisualQuery(userInput) || isSpotifyRetry || isUIClickRetry || includeRecoveryScreenshot;
     const hasFreshLiveFrame = latestLiveFrame && (Date.now() - latestLiveFrame.timestamp < 15000);
     const isPageQuery = isPageContentQuery(userInput);
 
-    if (!isPageQuery && (isExplicitScreenQuery || hasFreshLiveFrame)) {
+    if ((!isPageQuery || includeRecoveryScreenshot) && (isExplicitScreenQuery || hasFreshLiveFrame)) {
         let frameBase64 = latestLiveFrame?.base64;
         let ocrText = latestLiveFrame?.ocrText;
 
@@ -6816,6 +5038,78 @@ async function buildUserMessagePayload(userInput: string): Promise<any> {
     return { role: 'user', content: userInput };
 }
 
+app.get('/api/health', async (_req, res) => {
+    const cfg = loadConfig();
+    const listed = await listLmStudioModels(cfg, 1500).catch(() => ({
+        baseUrl: getLmStudioBaseUrl(cfg),
+        models: [] as string[],
+        current: cfg.model,
+        error: 'unreachable'
+    }));
+    const piperDir = getPiperDir();
+    const piperVoices = listPiperVoices();
+    const selectedPiperVoice = cfg.piper_voice || 'jarvis-high.onnx';
+    const piperVoiceExists = Boolean(piperDir && fs.existsSync(path.join(piperDir, selectedPiperVoice)));
+
+    const whisperExe = path.join(BASE_DIR, 'electron', 'whisper', 'Release', 'whisper-cli.exe');
+    const whisperModelsDir = path.join(BASE_DIR, 'electron', 'whisper', 'models');
+    const whisperModels = fs.existsSync(whisperModelsDir)
+        ? fs.readdirSync(whisperModelsDir).filter(f => f.toLowerCase().endsWith('.bin')).sort()
+        : [];
+    const selectedWhisper = cfg.whisper_model || 'ggml-tiny.en.bin';
+    const whisperModelExists = fs.existsSync(path.join(whisperModelsDir, selectedWhisper));
+
+    const emailAccountsConfigured = (cfg.emails ? Object.keys(cfg.emails).length : 0) + (cfg.email?.user ? 1 : 0);
+    const spotifyCreds = Boolean(cfg.spotify_client_id && cfg.spotify_client_secret);
+    const spotifyConnected = spotifyCtrl.isSpotifyUserConnected();
+    const googleCreds = Boolean(cfg.google_client_id && cfg.google_client_secret);
+    const googleConnected = googleCreds && isGoogleCalendarConnected();
+
+    res.json({
+        ok: !listed.error && listed.models.length > 0 && Boolean(piperDir),
+        lmStudio: {
+            ok: !listed.error && listed.models.length > 0,
+            baseUrl: listed.baseUrl,
+            activeModel: cfg.model,
+            fastModel: cfg.fast_model || '',
+            heavyModel: cfg.heavy_model || '',
+            loadedModels: listed.models,
+            error: listed.error || null
+        },
+        piperTts: {
+            ok: Boolean(piperDir && piperVoiceExists),
+            dirFound: Boolean(piperDir),
+            voice: selectedPiperVoice,
+            voiceFound: piperVoiceExists,
+            availableVoices: piperVoices
+        },
+        whisperStt: {
+            ok: fs.existsSync(whisperExe) && whisperModelExists,
+            binaryFound: fs.existsSync(whisperExe),
+            model: selectedWhisper,
+            modelFound: whisperModelExists,
+            availableModels: whisperModels
+        },
+        spotify: {
+            ok: spotifyCreds && spotifyConnected,
+            credentialsConfigured: spotifyCreds,
+            userConnected: spotifyConnected
+        },
+        googleCalendar: {
+            ok: googleConnected,
+            credentialsConfigured: googleCreds,
+            connected: googleConnected
+        },
+        email: {
+            ok: emailAccountsConfigured > 0,
+            accountsConfigured: emailAccountsConfigured
+        },
+        homeAssistant: {
+            configured: Boolean(cfg.home_assistant_url && cfg.home_assistant_token)
+        }
+    });
+});
+
 app.get('/api/status', async (req, res) => {
     const cfg = loadConfig();
     const listed = await listLmStudioModels(cfg, 1200).catch(() => ({
@@ -6830,7 +5124,8 @@ app.get('/api/status', async (req, res) => {
         app: discoveryState.app,
         hasLiveVision: !!(latestLiveFrame && Date.now() - latestLiveFrame.timestamp < 60000),
         emailWatcherEnabled,
-        hasPendingConfirmation: Boolean(pendingConfirmation && Date.now() - pendingConfirmation.createdAt < 5 * 60 * 1000),
+        hasPendingConfirmation: pendingConfirmationQueue.hasPending(),
+        pendingConfirmationsCount: pendingConfirmationQueue.count(),
         lmConnected: !listed.error && listed.models.length > 0,
         lmModel: cfg.model,
         lmLoadedCount: listed.models.length
@@ -7147,13 +5442,12 @@ app.post('/api/process/kill', async (req, res) => {
         return;
     }
     if (!confirm) {
-        pendingConfirmation = {
+        const staged = pendingConfirmationQueue.stage({
             kind: 'process',
             summary: `Terminate process "${target}"`,
-            processTarget: target,
-            createdAt: Date.now()
-        };
-        res.json({ text: `Confirm killing process "${target}"?`, pending: true });
+            processTarget: target
+        });
+        res.json({ text: `Confirm killing process "${target}"?`, pending: true, confirmId: staged.id });
         return;
     }
     res.json({ text: await killProcessSafe(target) });
@@ -7185,12 +5479,13 @@ app.post('/api/chats', (req, res) => {
     res.json({ activeId: created.id, session: created });
 });
 
-app.post('/api/chats/:id/switch', (req, res) => {
+app.post('/api/chats/:id/switch', async (req, res) => {
     const id = req.params.id;
     if (!chatSessionsStore.sessions[id]) {
         res.status(404).json({ error: 'Chat session not found.' });
         return;
     }
+    await abortAndAwaitActiveChatTurn();
     saveChatHistory();
     chatSessionsStore.activeId = id;
     chatHistory = loadChatHistory();
@@ -7324,27 +5619,22 @@ app.delete('/api/clipboard', (req, res) => {
 
 app.post('/api/confirm-pending', async (req, res) => {
     const confirm = Boolean(req.body?.confirm);
-    if (!pendingConfirmation || Date.now() - pendingConfirmation.createdAt > 5 * 60 * 1000) {
-        pendingConfirmation = null;
-        res.json({ text: 'No active pending action to confirm, Sir.' });
+    const requestedId = typeof req.body?.id === 'string' && req.body.id.trim() ? req.body.id.trim() : undefined;
+    const current = pendingConfirmationQueue.consume(requestedId);
+    if (!current) {
+        res.json({
+            text: requestedId
+                ? 'That confirmation expired or was already handled, Sir.'
+                : 'No active pending action to confirm, Sir.'
+        });
         return;
     }
-    const current = pendingConfirmation;
-    pendingConfirmation = null;
     if (!confirm) {
         res.json({ text: `Cancelled: ${current.summary}` });
         return;
     }
     const cfg = loadConfig();
-    const outcome = current.kind === 'email' && current.draft
-        ? await sendEmailViaSmtp(cfg, current.draft)
-        : current.kind === 'command' && current.command
-            ? await executeRunCommand(WORKSPACE_ROOT, { command: current.command, cwd: current.cwd, confirm: true }, stageCommandConfirmation)
-            : current.kind === 'power' && current.powerAction
-                ? await executePowerControl(current.powerAction)
-                : current.kind === 'process' && current.processTarget !== undefined
-                    ? await killProcessSafe(current.processTarget)
-                    : 'Done, Sir.';
+    const outcome = await executePendingConfirmationItem(current, cfg);
     res.json({ text: outcome });
 });
 
@@ -7421,7 +5711,7 @@ app.post('/api/input-recording/stop', (req, res) => {
 });
 
 app.get('/api/input-recording/status', (req, res) => {
-    res.json({ active: isInputRecordingActive(), targetApp: inputRecorderTargetApp, eventCount: recordedInputEvents.length });
+    res.json(uiCtrl.getInputRecordingStatus());
 });
 
 // One-time browser login so JARVIS can read the user's actual Spotify library
@@ -7507,8 +5797,7 @@ app.get('/spotify/callback', async (req, res) => {
         );
         saveSpotifyUserAuth({ refresh_token: response.data.refresh_token });
         clearUserPlaylistCache();
-        spotifyUserAccessToken = response.data.access_token;
-        spotifyUserTokenExpiresAt = Date.now() + (response.data.expires_in - 60) * 1000;
+        spotifyCtrl.setUserAccessToken(response.data.access_token, response.data.expires_in);
         res.send('Spotify account connected. You can close this tab and go back to JARVIS, Sir.');
     } catch (e: any) {
         console.error(chalk.red(`[Spotify OAuth] error: ${e.message}`));
@@ -7551,8 +5840,6 @@ app.post('/api/confirm-learn', async (req, res) => {
     }
 });
 
-const audioDir = path.join(publicDir, 'audio');
-if (!fs.existsSync(audioDir)) fs.mkdirSync(audioDir, { recursive: true });
 actionMemories = loadActionMemories();
 
 const WAKE_ACK_PHRASES = [
@@ -7641,7 +5928,8 @@ app.post('/api/brain/add', (req, res) => {
     }
 });
 
-app.post('/api/clear', (req, res) => {
+app.post('/api/clear', async (req, res) => {
+    await abortAndAwaitActiveChatTurn();
     chatHistory = [];
     saveChatHistory();
     console.log(chalk.cyan(`[JARVIS]: Context history cleared.`));
@@ -7651,14 +5939,23 @@ app.post('/api/clear', (req, res) => {
 app.post('/api/chat', async (req, res) => {
     const config = loadConfig();
     const requestStartedAt = Date.now();
-    if (activeChatAbortController) {
-        try { activeChatAbortController.abort(); } catch {}
-    }
+    await abortAndAwaitActiveChatTurn();
+
+    let releaseTurn!: () => void;
+    activeChatTurnPromise = new Promise<void>((resolve) => {
+        releaseTurn = resolve;
+    });
+
     const turnAbortController = new AbortController();
     activeChatAbortController = turnAbortController;
+    const skipTts = Boolean(req.body?.skipTts);
 
     try {
-        const { message: userInput } = req.body;
+        const userInput = String(req.body?.message || '');
+        if (!userInput.trim()) {
+            res.status(400).json({ error: 'Message cannot be empty.' });
+            return;
+        }
         console.log(chalk.green(`\n[Input]: ${userInput}`));
 
         // Asynchronous implicit learning from conversation
@@ -7669,32 +5966,18 @@ app.post('/api/chat', async (req, res) => {
             saveChatHistory();
             const clearResponse = "Conversation context has been cleared, Sir. All persistent memories remain intact and accessible.";
             console.log(chalk.cyan(`[JARVIS]: ${clearResponse}`));
-            const audioFile = `response_${Date.now()}.wav`;
-            const audioPath = path.join(audioDir, audioFile);
-            await generateSpeech(clearResponse, audioPath);
-            res.json({ text: clearResponse, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, clearResponse, skipTts, { persist: false });
             return;
         }
 
-        // "Turn on/off conversation mode" — this setting lives entirely in the
-        // browser (see index.html), so there's nothing to change server-side; just
-        // acknowledge and hand back a flag the front-end applies (see sendToJarvis).
         const conversationModeIntent = detectConversationModeIntent(userInput);
         if (conversationModeIntent) {
             const ackText = `Conversation mode is ${conversationModeIntent.turnOn ? 'on' : 'off'} now, Sir.`;
             console.log(chalk.cyan(`[JARVIS]: ${ackText}`));
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: ackText });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            const audioPath = path.join(audioDir, audioFile);
-            await generateSpeech(ackText, audioPath);
-            res.json({ text: ackText, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive(), setConversationMode: conversationModeIntent.turnOn });
+            await sendChatShortcutReply(res, userInput, ackText, skipTts, { extra: { setConversationMode: conversationModeIntent.turnOn } });
             return;
         }
 
-        // "Turn on/off record[ing]" / "learning mode" — act on it directly instead of
-        // letting the LLM try (and fail) to click its own page's toggle button via
-        // screen automation.
         const recordToggleIntent = detectRecordToggleIntent(userInput);
         if (recordToggleIntent) {
             let ackText: string;
@@ -7708,77 +5991,48 @@ app.post('/api/chat', async (req, res) => {
                 ackText = `Recording is off now, Sir.`;
             }
             console.log(chalk.cyan(`[JARVIS]: ${ackText}`));
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: ackText });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            const audioPath = path.join(audioDir, audioFile);
-            await generateSpeech(ackText, audioPath);
-            res.json({ text: ackText, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive(), recordingTargetApp: activeTargetApp });
+            await sendChatShortcutReply(res, userInput, ackText, skipTts, { extra: { recordingTargetApp: activeTargetApp } });
             return;
         }
 
-        // "Watch me click/do X" — start recording immediately and give an instant
-        // acknowledgment instead of asking the LLM, which (with zero events captured
-        // yet) has nothing to reason about and tends to guess the message got cut off.
         if (isTeachByWatchingQuery(userInput)) {
             const targetApp = extractWatchTargetApp(userInput);
             const { targetApp: activeTargetApp } = startInputRecording(targetApp);
             const watchAck = `I'm watching now, Sir${activeTargetApp ? ` — scoped to ${activeTargetApp}` : ''}. Go ahead, then tell me what you did or what to do next.`;
             console.log(chalk.cyan(`[JARVIS]: ${watchAck}`));
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: watchAck });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            const audioPath = path.join(audioDir, audioFile);
-            await generateSpeech(watchAck, audioPath);
-            res.json({ text: watchAck, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: true, recordingTargetApp: activeTargetApp });
+            await sendChatShortcutReply(res, userInput, watchAck, skipTts, { extra: { recording: true, recordingTargetApp: activeTargetApp } });
             return;
         }
 
-        // Pending action confirmation ("yes", "send it", "cancel")
-        if (pendingConfirmation) {
-            if (Date.now() - pendingConfirmation.createdAt > 5 * 60 * 1000) {
-                pendingConfirmation = null;
-            } else {
-                const lowerCmd = userInput.trim().toLowerCase();
-                const isConfirm = /^(?:yes|yeah|yep|sure|ok|okay|send it|send|confirm|do it|go ahead|approved?|run it)[.!]*$/i.test(lowerCmd);
-                const isCancel = /^(?:no|nope|cancel|stop|never ?mind|abort|don'?t send|discard)[.!]*$/i.test(lowerCmd);
-                if (isConfirm) {
-                    const currentPending = pendingConfirmation;
-                    pendingConfirmation = null;
-                    const confirmOutcome = currentPending.kind === 'email' && currentPending.draft
-                        ? await sendEmailViaSmtp(config, currentPending.draft)
-                        : currentPending.kind === 'command' && currentPending.command
-                            ? await executeRunCommand(WORKSPACE_ROOT, { command: currentPending.command, cwd: currentPending.cwd, confirm: true }, stageCommandConfirmation)
-                            : currentPending.kind === 'power' && currentPending.powerAction
-                                ? await executePowerControl(currentPending.powerAction)
-                                : currentPending.kind === 'process' && currentPending.processTarget !== undefined
-                                    ? await killProcessSafe(currentPending.processTarget)
-                                    : 'Nothing pending to confirm, Sir.';
-                    console.log(chalk.cyan(`[JARVIS]: ${confirmOutcome}`));
-                    chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: confirmOutcome });
-                    pruneChatHistory();
-                    const audioFile = `response_${Date.now()}.wav`;
-                    const audioPath = path.join(audioDir, audioFile);
-                    await generateSpeech(confirmOutcome, audioPath);
-                    res.json({ text: confirmOutcome, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
-                    return;
+        if (pendingConfirmationQueue.hasPending()) {
+            const lowerCmd = userInput.trim().toLowerCase();
+            const isConfirm = /^(?:yes|yeah|yep|sure|ok|okay|send it|send|confirm|do it|go ahead|approved?|run it)[.!]*$/i.test(lowerCmd);
+            const isCancel = /^(?:no|nope|cancel|stop|never ?mind|abort|don'?t send|discard)[.!]*$/i.test(lowerCmd);
+            if (isConfirm) {
+                const currentPending = pendingConfirmationQueue.consume();
+                let confirmOutcome = currentPending
+                    ? await executePendingConfirmationItem(currentPending, config)
+                    : 'Nothing pending to confirm, Sir.';
+                const remainingCount = pendingConfirmationQueue.count();
+                if (remainingCount > 0) {
+                    const nextPending = pendingConfirmationQueue.getLatest();
+                    confirmOutcome += `\n\n(${remainingCount} more pending confirmation${remainingCount > 1 ? 's' : ''}: ${nextPending?.summary || ''})`;
                 }
-                if (isCancel) {
-                    pendingConfirmation = null;
-                    const cancelText = 'Cancelled that pending action, Sir.';
-                    console.log(chalk.cyan(`[JARVIS]: ${cancelText}`));
-                    chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: cancelText });
-                    pruneChatHistory();
-                    const audioFile = `response_${Date.now()}.wav`;
-                    const audioPath = path.join(audioDir, audioFile);
-                    await generateSpeech(cancelText, audioPath);
-                    res.json({ text: cancelText, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
-                    return;
-                }
+                console.log(chalk.cyan(`[JARVIS]: ${confirmOutcome}`));
+                await sendChatShortcutReply(res, userInput, confirmOutcome, skipTts);
+                return;
+            }
+            if (isCancel) {
+                const cancelled = pendingConfirmationQueue.consume();
+                const cancelText = cancelled
+                    ? `Cancelled: ${cancelled.summary}`
+                    : 'Cancelled that pending action, Sir.';
+                console.log(chalk.cyan(`[JARVIS]: ${cancelText}`));
+                await sendChatShortcutReply(res, userInput, cancelText, skipTts);
+                return;
             }
         }
 
-        // Email watcher toggle ("turn on/off email watcher", "watch my emails")
         if (/\b(?:email\s+watcher|email\s+notifications?|watch\s+(?:my\s+)?emails?)\b/i.test(userInput)) {
             const turnOff = /\b(?:turn off|disable|stop|deactivate)\b/i.test(userInput);
             setEmailWatcherEnabled(!turnOff);
@@ -7786,16 +6040,10 @@ app.post('/api/chat', async (req, res) => {
                 ? 'Background email notifications are turned off now, Sir.'
                 : 'Background email watcher is on now, Sir — I will notify you when new unread emails arrive.';
             console.log(chalk.cyan(`[JARVIS]: ${watcherAck}`));
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: watcherAck });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            const audioPath = path.join(audioDir, audioFile);
-            await generateSpeech(watcherAck, audioPath);
-            res.json({ text: watcherAck, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, watcherAck, skipTts);
             return;
         }
 
-        // Quick webmail launch in Playwright automation browser ("open gmail", "open hotmail", "open outlook")
         const quickWebmailMatch = userInput.trim().match(/^(?:open|launch|go to)\s+(?:my\s+)?(gmail|hotmail|outlook)(?:\s+(?:email|mail|inbox))?[.!?]*$/i);
         if (quickWebmailMatch) {
             const target = quickWebmailMatch[1].toLowerCase();
@@ -7808,36 +6056,22 @@ app.post('/api/chat', async (req, res) => {
                 openReply = `Opened ${target} in your default browser, Sir.`;
             }
             console.log(chalk.cyan(`[JARVIS]: ${openReply}`));
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: openReply });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            const audioPath = path.join(audioDir, audioFile);
-            await generateSpeech(openReply, audioPath);
-            res.json({ text: openReply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, openReply, skipTts);
             return;
         }
 
-        // Direct Spotify & Google Calendar OAuth shortcuts ("connect spotify", "connect google calendar")
         if (/^(?:connect|relink|link|authorize)\s+(?:my\s+)?google\s+calendar[.!?]*$/i.test(userInput.trim())) {
             const loginUrl = `http://127.0.0.1:${PORT}/google/login`;
             await openInBrowser(loginUrl);
             const gMsg = `Opened Google Calendar authorization in your browser (${loginUrl}), Sir. Make sure your Google Client ID & Secret are saved in Settings.`;
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: gMsg });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(gMsg, path.join(audioDir, audioFile));
-            res.json({ text: gMsg, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, gMsg, skipTts);
             return;
         }
         if (/^(?:connect|relink|link|authorize)\s+(?:my\s+)?spotify[.!?]*$/i.test(userInput.trim())) {
             const loginUrl = `http://127.0.0.1:${PORT}/spotify/login`;
             await openInBrowser(loginUrl);
             const connectMsg = `Opened Spotify authorization in your browser (${loginUrl}), Sir. Click Agree once to grant playlist access.`;
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: connectMsg });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(connectMsg, path.join(audioDir, audioFile));
-            res.json({ text: connectMsg, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, connectMsg, skipTts);
             return;
         }
 
@@ -7849,54 +6083,32 @@ app.post('/api/chat', async (req, res) => {
                 : lib.items.length === 0
                     ? (lib.error ? `Couldn't load your Spotify playlists: ${lib.error}` : 'Your Spotify library has no playlists yet, Sir.')
                     : `Your Spotify playlists (${lib.items.length}):\n` + lib.items.slice(0, 15).map((p, i) => `${i + 1}. ${p.name}`).join('\n');
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: listMsg });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(listMsg, path.join(audioDir, audioFile));
-            res.json({ text: listMsg, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, listMsg, skipTts);
             return;
         }
 
-        // Direct deterministic shortcuts for morning briefing and clipboard screenshot
         const trimmedLower = userInput.trim().toLowerCase();
         if (/^(?:good morning|give me (?:my )?(?:morning )?briefing|morning briefing|daily briefing)[.!?]*$/i.test(trimmedLower)) {
             const briefing = await buildMorningBriefing(config);
             console.log(chalk.cyan(`[JARVIS]: ${briefing}`));
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: briefing });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(briefing, path.join(audioDir, audioFile));
-            res.json({ text: briefing, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, briefing, skipTts);
             return;
         }
         if (/^(?:take a )?screenshot to (?:the )?clipboard[.!?]*$/i.test(trimmedLower) || /^copy screenshot to clipboard[.!?]*$/i.test(trimmedLower)) {
             const ocr = await extractScreenText();
             const clipMsg = await copyImageToClipboard(ocr.screenshotPath);
             console.log(chalk.cyan(`[JARVIS]: ${clipMsg}`));
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: clipMsg });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(clipMsg, path.join(audioDir, audioFile));
-            res.json({ text: clipMsg, audioUrl: `/audio/${audioFile}`, screenshotUrl: ocr.screenshotUrl, screenshotPath: ocr.screenshotPath, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, clipMsg, skipTts, { screenshotUrl: ocr.screenshotUrl, screenshotPath: ocr.screenshotPath });
             return;
         }
 
-        // Direct memory & suggested-song save/list commands
         const deterministicReply = await handleDeterministicMemoryCommand(userInput);
         if (deterministicReply !== null) {
             console.log(chalk.cyan(`[JARVIS]: ${deterministicReply}`));
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: deterministicReply });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            const audioPath = path.join(audioDir, audioFile);
-            await generateSpeech(deterministicReply, audioPath);
-            res.json({ text: deterministicReply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, deterministicReply, skipTts);
             return;
         }
 
-        // Direct "random" / "play random" / "open spotify and play random" fast-path
-        // so saying just "random" always opens Spotify and plays random music without
-        // the LLM asking "random what?".
         const trimmedInput = userInput.trim();
         const isDirectRandomMusic = /^(?:(?:open|launch|start)\s+spotify(?:\s+and)?\s+)?(?:play\s*)?(?:me\s+)?(?:a\s+|some\s+|something\s+)?random(?:\s+(?:song|track|music|playlist|songs|tracks|one))?[.!?]*$/i.test(trimmedInput)
             || /^(?:(?:open|launch|start)\s+spotify(?:\s+and)?\s+)?(?:play\s+)?(?:a\s+)?random(?:\s+song|\s+one)?\s+from\s+(?:my\s+)?suggested(?:\s+songs?)?[.!?]*$/i.test(trimmedInput)
@@ -7926,45 +6138,29 @@ app.post('/api/chat', async (req, res) => {
                 };
             }
             console.log(chalk.cyan(`[JARVIS]: ${spotifyResult}`));
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: spotifyResult });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            const audioPath = path.join(audioDir, audioFile);
-            await generateSpeech(spotifyResult, audioPath);
-            res.json({ text: spotifyResult, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, spotifyResult, skipTts);
             return;
         }
 
-        // Direct workspace mode shortcut ("coding mode", "study mode", "chill mode", "activate coding workspace")
         const wsMatch = trimmedInput.match(/^(?:activate\s+|switch\s+to\s+|start\s+)?([a-z0-9_-]{2,25})\s+(?:workspace\s+)?mode[.!?]*$/i);
         if (wsMatch && wsMatch[1] && !/^(?:conversation|record|recording|learning|wake|dark|light|quiet|silent)$/i.test(wsMatch[1])) {
             const wsPresets = loadWorkspacePresets();
             const candidate = wsMatch[1].toLowerCase();
             if (wsPresets[candidate]) {
                 const wsResult = await executeWorkspaceMode({ action: 'activate', name: candidate });
-                chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: wsResult });
-                pruneChatHistory();
-                const audioFile = `response_${Date.now()}.wav`;
-                await generateSpeech(wsResult, path.join(audioDir, audioFile));
-                res.json({ text: wsResult, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+                await sendChatShortcutReply(res, userInput, wsResult, skipTts);
                 return;
             }
         }
 
-        // Direct chained routine shortcuts ("night mode", "morning routine", "focus time", "run routine ...")
         const routineMatch = trimmedInput.match(/^(?:run\s+routine\s+|start\s+|activate\s+)?(morning[_ ]start|night[_ ]mode|focus[_ ]time|morning\s+routine|night\s+mode)[.!?]*$/i);
         if (routineMatch && routineMatch[1]) {
             const normalizedRoutine = routineMatch[1].toLowerCase().replace(/\s+/g, '_').replace('morning_routine', 'morning_start');
             const routineReply = await executeRunRoutine({ action: 'run', name: normalizedRoutine }, config);
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: routineReply });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(routineReply, path.join(audioDir, audioFile));
-            res.json({ text: routineReply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, routineReply, skipTts);
             return;
         }
 
-        // Direct calendar read shortcuts ("whats on the calender", "check my calendar", "what's on my schedule this week")
         if (/^(?:what(?:'s|\s+is|\s+are)?\s+(?:on\s+)?(?:the\s+|my\s+)?|check\s+(?:the\s+|my\s+)?|show\s+(?:the\s+|my\s+)?|list\s+(?:the\s+|my\s+)?)(?:calend[ae]r|calandar|schedule|agenda|events?|meetings?|appointments?)(?:\s+(?:for\s+)?(?:today|this\s+week|upcoming|next\s+\d+\s+days?))?[.!?]*$/i.test(trimmedInput)) {
             const gCfg = getGoogleCalendarConfig(config);
             const wantsWeek = /\b(?:week|upcoming|next\s+\d+\s+days?)\b/i.test(trimmedInput);
@@ -7972,72 +6168,43 @@ app.post('/api/chat', async (req, res) => {
             const calReply = wantsWeek
                 ? await getUpcomingCalendarSummary(daysMatch ? Number(daysMatch[1]) : 7, config.calendar_ics_url, gCfg)
                 : await getTodaysCalendarSummary(config.calendar_ics_url, gCfg);
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: calReply });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(calReply, path.join(audioDir, audioFile));
-            res.json({ text: calReply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, calReply, skipTts);
             return;
         }
 
-        // Direct inbox triage shortcut ("triage my inbox", "inbox digest")
         if (/^(?:triage|categorize|group|digest)\s+(?:my\s+)?(?:inbox|emails?)[.!?]*$/i.test(trimmedInput)) {
             const triageReply = await runTriageInbox(config, {});
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: triageReply });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(triageReply, path.join(audioDir, audioFile));
-            res.json({ text: triageReply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, triageReply, skipTts);
             return;
         }
 
-        // Direct Git status shortcut ("git status", "repo status")
         if (/^(?:git\s+status|repo\s+status|check\s+git)[.!?]*$/i.test(trimmedInput)) {
             const gs = await getGitStatusSummary(WORKSPACE_ROOT);
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: gs.summaryText });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(gs.summaryText, path.join(audioDir, audioFile));
-            res.json({ text: gs.summaryText, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, cards: gs.isRepo ? { gitStatus: gs } : null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, gs.summaryText, skipTts, { cards: gs.isRepo ? { gitStatus: gs } : null });
             return;
         }
 
-        // Direct per-app volume/mute shortcut ("mute chrome", "unmute spotify", "set spotify volume to 40")
         const appMuteMatch = trimmedInput.match(/^(mute|unmute)\s+([a-z0-9_.-]{2,30})[.!?]*$/i);
         if (appMuteMatch && !/^(?:audio|sound|volume|pc|system|mic|microphone|youtube)$/i.test(appMuteMatch[2])) {
             const muteFlag = appMuteMatch[1].toLowerCase() === 'mute';
             const appReply = await setAppVolumeOrMute(appMuteMatch[2], { mute: muteFlag });
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: appReply });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(appReply, path.join(audioDir, audioFile));
-            res.json({ text: appReply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, appReply, skipTts);
             return;
         }
         const appVolMatch = trimmedInput.match(/^set\s+([a-z0-9_.-]{2,30})\s+volume\s+to\s+(\d{1,3})%?[.]*$/i);
         if (appVolMatch && !/^(?:system|pc|master)$/i.test(appVolMatch[1])) {
             const appReply = await setAppVolumeOrMute(appVolMatch[1], { level: Number(appVolMatch[2]) });
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: appReply });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(appReply, path.join(audioDir, audioFile));
-            res.json({ text: appReply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, appReply, skipTts);
             return;
         }
 
-        // Direct knowledge-base content search ("search my notes/documents/knowledge base for ...")
         const kbMatch = trimmedInput.match(/^(?:search\s+(?:my\s+)?(?:notes|docs|documents|knowledge\s*base)\s+(?:for|about)\s+)(.+?)[.!?]*$/i);
         if (kbMatch && kbMatch[1]) {
             const kbRes = await searchKnowledgeBase(kbMatch[1], 5, undefined, getLmStudioBaseUrl(config));
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: kbRes.text });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(kbRes.text, path.join(audioDir, audioFile));
-            res.json({ text: kbRes.text, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, kbRes.text, skipTts);
             return;
         }
 
-        // Direct persona switch & RSS news digest shortcuts
         const personaMatch = trimmedInput.match(/^(?:switch|change|set)\s+(?:your\s+)?(?:persona|mode)\s+(?:to\s+)?(.+?)[.!?]*$/i);
         if (personaMatch && personaMatch[1]) {
             const pid = resolvePersonaId(personaMatch[1]);
@@ -8049,41 +6216,24 @@ app.post('/api/chat', async (req, res) => {
                     return `Switched persona to "${pid}", Sir.`;
                 })()
                 : `Unknown persona "${personaMatch[1]}". Available: ${listPersonas().map(p => p.id).join(', ')}.`;
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: reply });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(reply, path.join(audioDir, audioFile));
-            res.json({ text: reply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, reply, skipTts);
             return;
         }
         if (/^(?:news\s+(?:digest|briefing)|rss\s+(?:digest|news)|check\s+(?:my\s+)?rss)[.!?]*$/i.test(trimmedInput)) {
             const rss = await fetchRssDigest(config.rss_feeds || []);
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: rss.text });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(rss.text, path.join(audioDir, audioFile));
-            res.json({ text: rss.text, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, rss.text, skipTts);
             return;
         }
 
-        // Direct Focus / Pomodoro timer shortcuts
         if (/^(?:stop|cancel|end)\s+(?:my\s+)?(?:focus|pomodoro)(?:\s+(?:session|timer))?[.!?]*$/i.test(trimmedInput)) {
             const stopReply = stopFocusSession();
             emitProgressEvent({ type: 'focus_update', focus: getFocusStatus() });
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: stopReply });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(stopReply, path.join(audioDir, audioFile));
-            res.json({ text: stopReply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, stopReply, skipTts);
             return;
         }
         if (/^(?:focus|pomodoro)\s+status[.!?]*$/i.test(trimmedInput)) {
             const statusReply = getFocusStatus().text;
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: statusReply });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(statusReply, path.join(audioDir, audioFile));
-            res.json({ text: statusReply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, statusReply, skipTts);
             return;
         }
         const focusStartMatch = trimmedInput.match(/^(?:start\s+(?:a\s+)?)?(?:(\d+)\s*(?:min|minute|minutes)\s+)?(?:focus|pomodoro)(?:\s+(?:session|timer))?(?:\s+(?:for|on)\s+(.+))?[.!?]*$/i);
@@ -8092,15 +6242,10 @@ app.post('/api/chat', async (req, res) => {
             const task = focusStartMatch[2] ? focusStartMatch[2].trim() : 'Deep work';
             const started = startFocusSession(mins, task);
             emitProgressEvent({ type: 'focus_update', focus: getFocusStatus() });
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: started.reply });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            await generateSpeech(started.reply, path.join(audioDir, audioFile));
-            res.json({ text: started.reply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, started.reply, skipTts);
             return;
         }
 
-        // Clipboard-to-AI contextual injection ("explain what I copied", "fix this error from clipboard")
         let effectiveUserInput = userInput;
         if (/\b(?:what\s+i\s+(?:just\s+)?copied|my\s+clipboard|from\s+(?:the\s+)?clipboard)\b/i.test(trimmedInput)
             && !/^(?:read|show|list|clear)\s+(?:my\s+)?clipboard/i.test(trimmedInput)) {
@@ -8111,7 +6256,6 @@ app.post('/api/chat', async (req, res) => {
             }
         }
 
-        // Direct LM Studio model listing/switching shortcuts
         if (/^(?:list|show|what)\s+(?:lm\s*studio\s+)?models(?:\s+are\s+available)?[.!?]*$/i.test(trimmedInput)) {
             const listed = await listLmStudioModels(config);
             const modelReply = listed.error
@@ -8119,12 +6263,7 @@ app.post('/api/chat', async (req, res) => {
                 : listed.models.length === 0
                     ? `No models are currently listed at ${listed.baseUrl}, Sir.`
                     : `Available LM Studio models:\n${listed.models.map(m => `${m === listed.current ? '👉 ' : '• '}${m}`).join('\n')}\n\nActive model: ${listed.current}`;
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: modelReply });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            const audioPath = path.join(audioDir, audioFile);
-            await generateSpeech(modelReply, audioPath);
-            res.json({ text: modelReply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, modelReply, skipTts);
             return;
         }
 
@@ -8135,35 +6274,19 @@ app.post('/api/chat', async (req, res) => {
                 latestCfg.model = newModel;
                 saveConfig(latestCfg);
             });
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: switchReply });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            const audioPath = path.join(audioDir, audioFile);
-            await generateSpeech(switchReply, audioPath);
-            res.json({ text: switchReply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, switchReply, skipTts);
             return;
         }
 
-        // Direct reminder shortcuts ("remind me in 10 minutes to ...", "list reminders", "cancel reminder ...")
         if (/^(?:list|show|what are my)\s+reminders?[.!?]*$/i.test(trimmedInput)) {
             const listReply = listRemindersText();
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: listReply });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            const audioPath = path.join(audioDir, audioFile);
-            await generateSpeech(listReply, audioPath);
-            res.json({ text: listReply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, listReply, skipTts);
             return;
         }
         const cancelRemMatch = trimmedInput.match(/^(?:cancel|delete|clear)\s+reminders?\s+(.+?)[.!?]*$/i);
         if (cancelRemMatch && cancelRemMatch[1]) {
             const cancelReply = cancelReminder(cancelRemMatch[1]);
-            chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: cancelReply });
-            pruneChatHistory();
-            const audioFile = `response_${Date.now()}.wav`;
-            const audioPath = path.join(audioDir, audioFile);
-            await generateSpeech(cancelReply, audioPath);
-            res.json({ text: cancelReply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+            await sendChatShortcutReply(res, userInput, cancelReply, skipTts);
             return;
         }
         const remindMatch = trimmedInput.match(/^remind\s+me\s+(?:in\s+.+?\s+to\s+(.+)|(?:every\s+day|daily)\s+(?:at\s+.+?\s+)?to\s+(.+))$/i);
@@ -8173,12 +6296,7 @@ app.post('/api/chat', async (req, res) => {
             const remMsg = (remindMatch[1] || remindMatch[2] || trimmedInput).trim();
             if (delaySec || dailyTime) {
                 const { reply } = createReminder({ message: remMsg, delaySeconds: delaySec, dailyTime });
-                chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: reply });
-                pruneChatHistory();
-                const audioFile = `response_${Date.now()}.wav`;
-                const audioPath = path.join(audioDir, audioFile);
-                await generateSpeech(reply, audioPath);
-                res.json({ text: reply, audioUrl: `/audio/${audioFile}`, screenshotUrl: null, screenshotPath: null, weatherCard: null, recording: isInputRecordingActive() });
+                await sendChatShortcutReply(res, userInput, reply, skipTts);
                 return;
             }
         }
@@ -8233,7 +6351,8 @@ app.post('/api/chat', async (req, res) => {
         const recoverySeedSignatures = isRecoveryTurn
             ? new Set(freshRecentTools.slice(-3).map(t => t.argsKey))
             : new Set<string>();
-        const userMessagePayload = await buildUserMessagePayload(effectiveUserInput);
+        const shouldAttachRecoveryVision = isRecoveryTurn && (Boolean(config.heavy_model) || Boolean(latestLiveFrame));
+        const userMessagePayload = await buildUserMessagePayload(effectiveUserInput, shouldAttachRecoveryVision);
         const hasImageAttached = Array.isArray(userMessagePayload?.content);
 
         const allTools = getToolDefinitions();
@@ -8252,9 +6371,9 @@ app.post('/api/chat', async (req, res) => {
 
         emitProgressEvent({ type: 'status', text: `Thinking (${chosenModel})...` });
         const llmCallStartedAt = Date.now();
-        const chatTts = createSentenceTtsStreamer(config.stream !== false && sseClients.size > 0);
+        const chatTts = createSentenceTtsStreamer(!skipTts && config.stream !== false && sseClients.size > 0);
 
-        const llmRes = await callLmStudioChat(config, {
+        let llmRes = await callLmStudioChat(config, {
             model: chosenModel,
             messages: [{ role: 'system', content: toolAwarePrompt }, ...chatHistory, userMessagePayload],
             tools: toolsForRequest,
@@ -8268,17 +6387,60 @@ app.post('/api/chat', async (req, res) => {
             },
             onToolCallDelta: () => chatTts.abort()
         });
-        const llmCallMs = Date.now() - llmCallStartedAt;
+        let llmCallMs = Date.now() - llmCallStartedAt;
 
-        const message = llmRes.message;
-        if (isRunawayReasoning(llmRes.finish_reason, message)) {
+        let message = llmRes.message;
+        const hasToolsAvailable = toolsForRequest.length > 0 && toolChoice !== 'none';
+        let hasNativeToolCalls = Array.isArray(message.tool_calls) && message.tool_calls.length > 0;
+        let textToolCall = !hasNativeToolCalls && typeof message.content === 'string'
+            ? extractTextToolCall(message.content)
+            : null;
+
+        if (!hasNativeToolCalls && !textToolCall && !hasUsableAssistantText(message) && !turnAbortController.signal.aborted) {
             chatTts.abort();
-            console.log(chalk.yellow(`[LLM]: Ran out of tokens mid-reasoning with no answer — retrying with a small direct-answer prompt.`));
-            const retryText = await retryForDirectAnswer(config, [...chatHistory, userMessagePayload]);
-            if (retryText) {
-                message.content = retryText;
-                message.tool_calls = [];
+            if (hasToolsAvailable && isLikelyActionRequest(userInput, activeGroups.size)) {
+                console.log(chalk.yellow(`[LLM]: Empty/non-tool reply on action request ("${userInput.slice(0, 60)}") — retrying with tool enforcement.`));
+                const retryToolChoice = activeGroups.size > 0 ? 'required' : 'auto';
+                try {
+                    const retryRes = await callLmStudioChat(config, {
+                        model: chosenModel,
+                        messages: [
+                            {
+                                role: 'system',
+                                content: toolAwarePrompt + '\n\nIMPORTANT: Do NOT output empty reasoning or stay silent. Immediately emit the appropriate tool call for the user request, or respond in 1-2 plain sentences.'
+                            },
+                            ...chatHistory,
+                            userMessagePayload
+                        ],
+                        tools: toolsForRequest,
+                        tool_choice: retryToolChoice,
+                        max_tokens: 900,
+                        temperature: 0.1,
+                        stream: false,
+                        signal: turnAbortController.signal
+                    });
+                    message = retryRes.message;
+                    llmRes = retryRes;
+                    hasNativeToolCalls = Array.isArray(message.tool_calls) && message.tool_calls.length > 0;
+                    textToolCall = !hasNativeToolCalls && typeof message.content === 'string'
+                        ? extractTextToolCall(message.content)
+                        : null;
+                } catch (retryErr: any) {
+                    if (isAbortError(retryErr)) throw retryErr;
+                }
             }
+
+            if (!hasNativeToolCalls && !textToolCall && !hasUsableAssistantText(message) && !turnAbortController.signal.aborted) {
+                if (isRunawayReasoning(llmRes.finish_reason, message) || !message.reasoning_content) {
+                    console.log(chalk.yellow(`[LLM]: Empty or runaway reasoning reply — retrying with a small direct-answer prompt.`));
+                    const retryText = await retryForDirectAnswer(config, [...chatHistory, userMessagePayload], turnAbortController.signal);
+                    if (retryText) {
+                        message.content = retryText;
+                        message.tool_calls = [];
+                    }
+                }
+            }
+            llmCallMs = Date.now() - llmCallStartedAt;
         }
 
         let responseText = "";
@@ -8288,16 +6450,11 @@ app.post('/api/chat', async (req, res) => {
         let cards: IRichCards | null = null;
         let alreadyStreamedAudio = false;
 
-        const hasNativeToolCalls = Array.isArray(message.tool_calls) && message.tool_calls.length > 0;
-        const textToolCall = !hasNativeToolCalls && typeof message.content === 'string'
-            ? extractTextToolCall(message.content)
-            : null;
-
         let toolPhaseMs = 0;
         if (hasNativeToolCalls) {
             chatTts.abort();
             const toolPhaseStartedAt = Date.now();
-            const toolResult = await handleToolCalls(message, userInput, config, 0, [], activeGroups, turnAbortController.signal, recoverySeedSignatures, isRecoveryTurn);
+            const toolResult = await handleToolCalls(message, userInput, config, 0, [], activeGroups, turnAbortController.signal, recoverySeedSignatures, isRecoveryTurn, skipTts);
             toolPhaseMs = Date.now() - toolPhaseStartedAt;
             responseText = toolResult.text;
             alreadyStreamedAudio = Boolean(toolResult.streamedAudio);
@@ -8316,7 +6473,7 @@ app.post('/api/chat', async (req, res) => {
                 content: ''
             };
             const toolPhaseStartedAt = Date.now();
-            const toolResult = await handleToolCalls(toolMessage, userInput, config, 0, [], activeGroups, turnAbortController.signal, recoverySeedSignatures, isRecoveryTurn);
+            const toolResult = await handleToolCalls(toolMessage, userInput, config, 0, [], activeGroups, turnAbortController.signal, recoverySeedSignatures, isRecoveryTurn, skipTts);
             toolPhaseMs = Date.now() - toolPhaseStartedAt;
             responseText = toolResult.text;
             alreadyStreamedAudio = Boolean(toolResult.streamedAudio);
@@ -8332,17 +6489,22 @@ app.post('/api/chat', async (req, res) => {
             if (!responseText && reasoningContent) {
                 const cleaned = removePrivateThought(reasoningContent).trim();
                 const sentences = cleaned.split(/(?<=[.!?])\s+/);
-                responseText = sentences.slice(-3).join(' ');
+                responseText = sentences.slice(-3).join(' ').trim();
             }
 
-            if (!responseText && latestLiveFrame?.ocrText) {
+            if (!responseText && latestLiveFrame?.ocrText && isVisualQuery(userInput)) {
                 responseText = `I see your screen. Visible text:\n${latestLiveFrame.ocrText.substring(0, 500)}`;
             }
 
-            chatHistory.push({ role: 'user', content: userInput });
-            chatHistory.push({ role: 'assistant', content: responseText || "Operational, Sir." });
-            pruneChatHistory();
-            alreadyStreamedAudio = await chatTts.flush();
+            if (!responseText) {
+                chatTts.abort();
+                responseText = EMPTY_MODEL_FALLBACK_REPLY;
+            } else {
+                chatHistory.push({ role: 'user', content: userInput });
+                chatHistory.push({ role: 'assistant', content: responseText });
+                pruneChatHistory();
+                alreadyStreamedAudio = await chatTts.flush();
+            }
         }
         
         if (turnAbortController.signal.aborted) {
@@ -8359,22 +6521,19 @@ app.post('/api/chat', async (req, res) => {
             return;
         }
 
-        responseText = responseText.trim() || "Operational, Sir.";
+        responseText = responseText.trim() || EMPTY_MODEL_FALLBACK_REPLY;
         console.log(chalk.cyan(`[JARVIS]: ${responseText}`));
 
         let finalAudioUrl: string | null = null;
         let ttsMs = 0;
         const ttsStartedAt = Date.now();
 
-        if (alreadyStreamedAudio) {
+        if (alreadyStreamedAudio || skipTts) {
             ttsMs = Date.now() - ttsStartedAt;
         } else {
             emitProgressEvent({ type: 'status', text: 'Generating voice...' });
-            const audioFile = `response_${Date.now()}.wav`;
-            const audioPath = path.join(audioDir, audioFile);
-            await generateSpeech(responseText, audioPath);
+            finalAudioUrl = await maybeSpeakReply(responseText, false);
             ttsMs = Date.now() - ttsStartedAt;
-            finalAudioUrl = `/audio/${audioFile}`;
         }
 
         if (!screenshotUrl) {
@@ -8406,6 +6565,7 @@ app.post('/api/chat', async (req, res) => {
         if (activeChatAbortController === turnAbortController) {
             activeChatAbortController = null;
         }
+        releaseTurn();
     }
 });
 

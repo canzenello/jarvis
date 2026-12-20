@@ -28,6 +28,8 @@ module.exports = {
     'no-control-regex': 'off',
     'no-inner-declarations': 'off',
     'no-undef': 'off',
+    'no-empty': ['error', { allowEmptyCatch: true }],
+    'no-constant-condition': ['error', { checkLoops: false }],
     '@typescript-eslint/prefer-const': 'off',
     '@typescript-eslint/no-unsafe-assignment': 'off',
     '@typescript-eslint/no-unsafe-member-access': 'off',

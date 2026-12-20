@@ -365,6 +365,13 @@
                 <button type="button" onclick="generateMobileToken()" class="jarvis-card-btn">🔑 Generate Mobile Token</button>
             </div>
             <div id="mobile-token-output" style="display:none;font-size:0.78rem;color:#00ffcc;word-break:break-all;"></div>
+            <div style="padding:10px;border:1px solid rgba(0,255,204,0.25);border-radius:6px;background:rgba(0,255,204,0.03);display:flex;flex-direction:column;gap:8px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <span style="font-size:0.82rem;color:#00ffcc;font-weight:bold;">🩺 System Diagnostics</span>
+                    <button type="button" onclick="runDiagnosticsCheck()" class="jarvis-card-btn">🔍 Run Health Check</button>
+                </div>
+                <div id="settings-health-output" style="font-size:0.76rem;color:#9cc;line-height:1.5;">Click "Run Health Check" to inspect integrations.</div>
+            </div>
             <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:6px;">
                 <button onclick="closeSettingsModal()" style="padding:8px 16px; background:#111; color:#888; border:1px solid #333; border-radius:6px; cursor:pointer; font-family:inherit;">Cancel</button>
                 <button onclick="saveSettings()" style="padding:8px 16px; background:#111; color:#00ffcc; border:1px solid #00ffcc; border-radius:6px; cursor:pointer; font-family:inherit;">Save</button>
@@ -824,7 +831,50 @@
 
         function openSettingsModal() {
             loadSettings();
+            runDiagnosticsCheck();
             document.getElementById('settings-modal').style.display = 'flex';
+        }
+
+        async function runDiagnosticsCheck() {
+            const out = document.getElementById('settings-health-output');
+            if (!out) return;
+            out.textContent = 'Checking LM Studio, Piper TTS, Whisper STT, Spotify, Google Calendar, Email...';
+            try {
+                const res = await fetch(`${window.location.origin}/api/health`);
+                const h = await res.json();
+                const badge = (ok, label, detail) => {
+                    const icon = ok ? '🟢' : '🔴';
+                    return `<div>${icon} <strong>${escapeHtml(label)}:</strong> ${escapeHtml(detail)}</div>`;
+                };
+                const lmDetail = h.lmStudio?.ok
+                    ? `Connected (${h.lmStudio.activeModel}; ${h.lmStudio.loadedModels?.length || 0} model(s))`
+                    : `Unreachable (${h.lmStudio?.error || 'no models'})`;
+                const piperDetail = h.piperTts?.ok
+                    ? `Ready (${h.piperTts.voice})`
+                    : `${h.piperTts?.dirFound ? 'Voice missing' : 'piper.exe not found'} (${h.piperTts?.voice || 'none'})`;
+                const whisperDetail = h.whisperStt?.ok
+                    ? `Ready (${h.whisperStt.model})`
+                    : `${h.whisperStt?.binaryFound ? 'Model missing' : 'whisper-cli.exe not found'}`;
+                const spotifyDetail = h.spotify?.ok
+                    ? 'Connected (OAuth active)'
+                    : (h.spotify?.credentialsConfigured ? 'Credentials set, OAuth not connected' : 'Not configured');
+                const gcalDetail = h.googleCalendar?.ok
+                    ? 'Connected'
+                    : (h.googleCalendar?.credentialsConfigured ? 'Credentials set, not connected' : 'Not configured');
+                const emailDetail = h.email?.ok
+                    ? `${h.email.accountsConfigured} account(s) configured`
+                    : 'No accounts configured';
+                out.innerHTML = [
+                    badge(h.lmStudio?.ok, 'LM Studio', lmDetail),
+                    badge(h.piperTts?.ok, 'Piper TTS', piperDetail),
+                    badge(h.whisperStt?.ok, 'Whisper STT', whisperDetail),
+                    badge(h.spotify?.ok, 'Spotify', spotifyDetail),
+                    badge(h.googleCalendar?.ok, 'Google Calendar', gcalDetail),
+                    badge(h.email?.ok, 'Email', emailDetail)
+                ].join('');
+            } catch (e) {
+                out.textContent = `Diagnostics failed: ${e.message}`;
+            }
         }
 
         function closeSettingsModal() {
@@ -2655,17 +2705,27 @@
 
             if (cards.emailDraft) {
                 const d = cards.emailDraft;
+                const confirmId = d.confirmId || '';
                 const card = document.createElement('div');
                 card.className = 'jarvis-card';
                 card.innerHTML = `
                     <div class="jarvis-card-title"><span>📧 EMAIL DRAFT READY</span><span style="font-size:0.75rem;color:#8bbdcc;">${escapeHtml(d.account || 'default')}</span></div>
                     <div><strong>To:</strong> ${escapeHtml(d.to)}</div>
                     <div><strong>Subject:</strong> ${escapeHtml(d.subject)}</div>
-                    <div style="margin-top:6px;padding:8px;background:rgba(0,0,0,0.35);border-radius:5px;white-space:pre-wrap;color:#eee;">${escapeHtml(d.body)}</div>
-                    <div class="jarvis-card-actions">
-                        <button class="jarvis-card-btn" onclick="confirmPendingCard(true, this)">✅ Send Email</button>
-                        <button class="jarvis-card-btn danger" onclick="confirmPendingCard(false, this)">✖ Cancel</button>
-                    </div>`;
+                    <div style="margin-top:6px;padding:8px;background:rgba(0,0,0,0.35);border-radius:5px;white-space:pre-wrap;color:#eee;">${escapeHtml(d.body)}</div>`;
+                const actions = document.createElement('div');
+                actions.className = 'jarvis-card-actions';
+                const sendBtn = document.createElement('button');
+                sendBtn.className = 'jarvis-card-btn';
+                sendBtn.textContent = '✅ Send Email';
+                sendBtn.onclick = () => confirmPendingCard(true, sendBtn, confirmId);
+                const cancelBtn = document.createElement('button');
+                cancelBtn.className = 'jarvis-card-btn danger';
+                cancelBtn.textContent = '✖ Cancel';
+                cancelBtn.onclick = () => confirmPendingCard(false, cancelBtn, confirmId);
+                actions.appendChild(sendBtn);
+                actions.appendChild(cancelBtn);
+                card.appendChild(actions);
                 chatLog.appendChild(card);
             }
 
@@ -2793,15 +2853,16 @@
             chatLog.scrollTop = chatLog.scrollHeight;
         }
 
-        async function confirmPendingCard(confirm, btn) {
+        async function confirmPendingCard(confirm, btn, confirmId = '') {
             if (btn && btn.parentElement) {
                 btn.parentElement.querySelectorAll('button').forEach(b => { b.disabled = true; });
             }
             try {
+                const payload = confirmId ? { confirm, id: confirmId } : { confirm };
                 const res = await fetch(`${window.location.origin}/api/confirm-pending`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ confirm })
+                    body: JSON.stringify(payload)
                 });
                 const data = await res.json();
                 appendMessage('JARVIS', data.text || (confirm ? 'Confirmed.' : 'Cancelled.'));
