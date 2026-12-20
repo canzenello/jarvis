@@ -1,5 +1,5 @@
 {
-  "spotify": "C:\\Users\\worka\\AppData\\Roaming\\Spotify\\Spotify.exe",
+  "spotify": "spotify:",
   "notepad": "notepad.exe",
   "calc": "calc",
   "code": "code",
@@ -7,5 +7,7 @@
   "hwinfo": "C:\\Program Files (x86)\\MSI Afterburner\\Help\\Plugins\\Monitoring\\HwInfo",
   "firefox": "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
   "stremio": "C:\\Users\\worka\\AppData\\Local\\Programs\\Stremio\\stremio-shell-ng.exe",
-  "streamio": "C:\\Users\\worka\\AppData\\Local\\Programs\\Stremio\\stremio-shell-ng.exe"
+  "streamio": "C:\\Users\\worka\\AppData\\Local\\Programs\\Stremio\\stremio-shell-ng.exe",
+  "cal": "calc",
+  "chrome": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
 }

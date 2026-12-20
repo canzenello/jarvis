@@ -70,13 +70,6 @@
     "windowX": -7,
     "windowY": 0
   },
-  "address bar": {
-    "x": 716,
-    "y": 58,
-    "windowTitle": "firefox",
-    "windowX": 32,
-    "windowY": 32
-  },
   "search or paste link field": {
     "x": 1094,
     "y": 326,
@@ -111,5 +104,12 @@
     "windowTitle": "JARVIS Interface",
     "windowX": 530,
     "windowY": 233
+  },
+  "address bar": {
+    "x": 670,
+    "y": 30,
+    "windowTitle": "Editing jarvis/README.md at main � canzenello/jarvis - GitHub in Mozilla Firefox",
+    "windowX": 4,
+    "windowY": 4
   }
 }

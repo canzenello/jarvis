@@ -95,6 +95,34 @@
         .screenshot-card { margin: 12px 0 16px; padding: 10px; border: 1px solid rgba(0, 204, 255, 0.5); border-radius: 8px; background: rgba(0, 20, 40, 0.8); }
         .screenshot-card img { display: block; width: 100%; max-height: 360px; object-fit: contain; margin-top: 8px; cursor: crosshair; }
         .screenshot-path { display: block; margin-top: 8px; color: #8bbdcc; font-size: 0.7rem; word-break: break-all; }
+
+        .jarvis-card { margin: 10px 0 14px; padding: 12px 14px; border: 1px solid rgba(0, 229, 255, 0.45); border-radius: 8px; background: rgba(8, 22, 36, 0.85); color: #d9f7ff; font-size: 0.83rem; }
+        .jarvis-card-title { font-weight: bold; color: #00e5ff; letter-spacing: 1px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+        .jarvis-card-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+        .jarvis-card-btn { padding: 5px 11px; background: #111; color: #00ffcc; border: 1px solid rgba(0, 255, 204, 0.45); border-radius: 5px; cursor: pointer; font-family: inherit; font-size: 0.78rem; }
+        .jarvis-card-btn:hover { background: rgba(0, 255, 204, 0.16); }
+        .jarvis-card-btn.danger { color: #ff4d79; border-color: rgba(255, 77, 121, 0.5); }
+        .health-meter { height: 7px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; margin: 4px 0 8px; }
+        .health-meter-fill { height: 100%; background: linear-gradient(90deg, #00ffcc, #00aaff); transition: width 0.3s ease; }
+        .file-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+        .file-row:last-child { border-bottom: none; }
+        #focus-pill { display: none; padding: 5px 12px; border-radius: 14px; border: 1px solid #ffaa00; background: rgba(255, 170, 0, 0.12); color: #ffcc55; font-size: 0.78rem; cursor: pointer; }
+        #lm-status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; margin-top: 6px; border-radius: 14px; border: 1px solid rgba(0, 229, 255, 0.35); background: rgba(0, 20, 35, 0.7); color: #8bbdcc; font-size: 0.75rem; letter-spacing: 0.5px; }
+        .lm-dot { width: 8px; height: 8px; border-radius: 50%; background: #ffaa00; display: inline-block; }
+        .lm-dot.online { background: #00ffcc; box-shadow: 0 0 8px #00ffcc; }
+        .lm-dot.offline { background: #ff4d79; box-shadow: 0 0 8px #ff4d79; }
+        .text-input-wrap { position: relative; width: 90%; max-width: 600px; margin-top: 10px; }
+        #slash-menu { display: none; position: absolute; bottom: 100%; left: 0; right: 0; margin-bottom: 6px; background: rgba(8, 18, 28, 0.97); border: 1px solid rgba(0, 255, 204, 0.5); border-radius: 8px; max-height: 220px; overflow-y: auto; z-index: 1600; box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.75); }
+        .slash-item { display: flex; justify-content: space-between; align-items: center; padding: 7px 12px; cursor: pointer; font-size: 0.82rem; color: #cde; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+        .slash-item:last-child { border-bottom: none; }
+        .slash-item:hover, .slash-item.active { background: rgba(0, 255, 204, 0.16); color: #00ffcc; }
+        .slash-cmd { font-weight: bold; color: #00ffcc; margin-right: 10px; }
+        .slash-desc { color: #8bbdcc; font-size: 0.76rem; }
+        .jarvis-latency { margin-top: 4px; font-size: 0.7rem; color: #6c99a8; letter-spacing: 0.3px; }
+        pre.jarvis-code { position: relative; background: rgba(0, 0, 0, 0.65); border: 1px solid rgba(0, 229, 255, 0.3); border-radius: 6px; padding: 10px; overflow-x: auto; font-size: 0.82rem; color: #e2f8ff; margin: 6px 0; white-space: pre; }
+        code.jarvis-inline { background: rgba(0, 229, 255, 0.12); padding: 1px 5px; border-radius: 4px; color: #9ff; font-size: 0.86em; }
+        .copy-code-btn { position: absolute; top: 4px; right: 6px; padding: 2px 7px; font-size: 0.7rem; background: #111; color: #00ffcc; border: 1px solid rgba(0, 255, 204, 0.4); border-radius: 4px; cursor: pointer; font-family: inherit; }
+        .jarvis-msg-body a { color: #00e5ff; text-decoration: underline; }
         
         #discovery-panel {
             display:none;
@@ -139,6 +167,11 @@
     </div>
     
     <div class="status-text" id="status">SYSTEM ONLINE</div>
+    <div id="lm-status-pill" title="Live LM Studio connection & last turn latency">
+        <span class="lm-dot" id="lm-dot"></span>
+        <span id="lm-status-text">LM Studio: checking...</span>
+        <button id="abort-btn" onclick="abortInFlightRequest()" style="display:none; margin-left:6px; padding:2px 9px; background:#2b0915; color:#ff4d79; border:1px solid rgba(255,77,121,0.65); border-radius:10px; cursor:pointer; font-family:inherit; font-size:0.72rem; letter-spacing:0.6px;">⛔ CANCEL (Esc)</button>
+    </div>
     <div id="audio-controls" style="display:none; margin-top: 10px; gap: 8px; justify-content: center;">
         <button id="pause-btn" onclick="toggleAudioPause()" style="padding:6px 14px; background:#111; color:#00ffcc; border:1px solid rgba(0,255,204,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">⏸️ PAUSE</button>
         <button id="stop-btn" onclick="stopAudioPlayback()" style="padding:6px 14px; background:#111; color:#ff0055; border:1px solid rgba(255,0,85,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">⏹️ STOP</button>
@@ -149,7 +182,30 @@
         <button id="record-toggle" onclick="toggleInputRecording()" title="Watch clicks/keystrokes in one app so JARVIS can learn from what you do. Off by default; never persisted to disk." style="padding:6px 14px; background:#111; color:#8bbdcc; border:1px solid rgba(139,189,204,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px; transition:all 0.3s ease;">⚪ RECORD: OFF</button>
         <button id="conversation-toggle" onclick="toggleConversationMode()" title="Keep listening between turns instead of requiring the wake word before every line — for a real back-and-forth conversation." style="padding:6px 14px; background:#111; color:#8bbdcc; border:1px solid rgba(139,189,204,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px; transition:all 0.3s ease;">💬 Conversation Mode: OFF</button>
         <button id="brain-btn" onclick="openBrainInspector()" style="padding:6px 14px; background:#111; color:#00e5ff; border:1px solid rgba(0,229,255,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">🧠 Brain</button>
+        <button id="schedule-btn" onclick="openScheduleModal()" style="padding:6px 14px; background:#111; color:#00e5ff; border:1px solid rgba(0,229,255,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">📅 Schedule</button>
+        <button id="clipboard-btn" onclick="openClipboardModal()" style="padding:6px 14px; background:#111; color:#00e5ff; border:1px solid rgba(0,229,255,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">📋 Clipboard</button>
+        <button id="kb-btn" onclick="openKbModal()" style="padding:6px 14px; background:#111; color:#00e5ff; border:1px solid rgba(0,229,255,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">📚 Notes/KB</button>
+        <button id="triggers-btn" onclick="openTriggersModal()" style="padding:6px 14px; background:#111; color:#00e5ff; border:1px solid rgba(0,229,255,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">⚡ Triggers</button>
+        <button id="focus-pill" onclick="openScheduleModal()" title="Active focus session — click to manage"></button>
+        <button id="watcher-toggle" onclick="toggleEmailWatcher()" style="padding:6px 14px; background:#111; color:#8bbdcc; border:1px solid rgba(139,189,204,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">📧 Email Alerts: OFF</button>
+        <select id="model-select" onchange="switchSelectedModel()" title="Switch active LM Studio model" style="padding:6px 10px; background:#111; color:#00ffcc; border:1px solid rgba(0,255,204,0.4); border-radius:6px; cursor:pointer; font-family:inherit; max-width:190px;">
+            <option value="">Model: loading...</option>
+        </select>
+        <select id="persona-select" onchange="switchSelectedPersona()" title="Switch JARVIS persona/mode" style="padding:6px 10px; background:#111; color:#ffaa00; border:1px solid rgba(255,170,0,0.4); border-radius:6px; cursor:pointer; font-family:inherit; max-width:155px;">
+            <option value="jarvis_formal">Persona: Formal</option>
+            <option value="concise_operator">Persona: Concise</option>
+            <option value="coding_pair">Persona: Coding Pair</option>
+            <option value="tutor">Persona: Tutor</option>
+        </select>
+        <div style="display:flex; gap:4px; align-items:center;">
+            <select id="chat-session-select" onchange="switchChatSession()" title="Switch conversation thread" style="padding:6px 8px; background:#111; color:#00e5ff; border:1px solid rgba(0,229,255,0.4); border-radius:6px; cursor:pointer; font-family:inherit; max-width:155px;">
+                <option value="">Chat: default</option>
+            </select>
+            <button onclick="createNewChatSession()" title="Start new conversation thread" style="padding:6px 10px; background:#111; color:#00ffcc; border:1px solid rgba(0,255,204,0.4); border-radius:6px; cursor:pointer; font-family:inherit;">+</button>
+            <button onclick="exportActiveChat()" title="Export active chat to Markdown" style="padding:6px 10px; background:#111; color:#8bbdcc; border:1px solid rgba(139,189,204,0.4); border-radius:6px; cursor:pointer; font-family:inherit;">⬇️</button>
+        </div>
         <button id="clear-btn" onclick="clearConversationContext()" style="padding:6px 14px; background:#111; color:#ffaa00; border:1px solid rgba(255,170,0,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">🧹 Reset Context</button>
+        <button id="settings-btn" onclick="openSettingsModal()" style="padding:6px 14px; background:#111; color:#00ffcc; border:1px solid rgba(0,255,204,0.4); border-radius:6px; cursor:pointer; font-family:inherit; letter-spacing:1px;">⚙️ Settings</button>
     </div>
 
     <div id="live-vision-pip" style="display:none; position:fixed; top:20px; right:20px; width:250px; border:1px solid #bf00ff; border-radius:8px; background:rgba(15,0,25,0.92); box-shadow:0 0 25px rgba(191,0,255,0.5); padding:8px; z-index:1500; text-align:center; user-select:none;">
@@ -168,11 +224,16 @@
 
     <div id="chat-log"></div>
 
-    <form id="text-input-form" style="display:flex; width:90%; max-width:600px; margin-top:10px; gap:8px;" onsubmit="return handleTextSubmit(event)">
-        <input type="text" id="text-input" placeholder="Type a message..." autocomplete="off"
-            style="flex:1; padding:10px 14px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.3); border-radius:8px; color:#00ffcc; font-family:inherit; font-size:0.9rem;">
-        <button type="submit" style="padding:10px 18px; background:#111; color:#00ffcc; border:1px solid rgba(0,255,204,0.4); border-radius:8px; cursor:pointer; font-family:inherit;">Send</button>
-    </form>
+    <div class="text-input-wrap">
+        <div id="slash-menu"></div>
+        <form id="text-input-form" style="display:flex; width:100%; gap:8px;" onsubmit="return handleTextSubmit(event)">
+            <input type="file" id="doc-upload-input" accept=".pdf,.docx,.txt,.md,.json,.csv,.log,.ts,.js,.py,.html,.xml,.yml,.yaml" style="display:none;" onchange="handleDocInputChange(event)">
+            <button type="button" id="doc-upload-btn" onclick="document.getElementById('doc-upload-input').click()" title="Attach or drop a PDF, DOCX, text, or code document for Q&A" style="padding:10px 12px; background:#111; color:#00e5ff; border:1px solid rgba(0,229,255,0.35); border-radius:8px; cursor:pointer; font-family:inherit;">📎</button>
+            <input type="text" id="text-input" placeholder="Type a message, / for commands, or drop a document..." autocomplete="off"
+                style="flex:1; padding:10px 14px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.3); border-radius:8px; color:#00ffcc; font-family:inherit; font-size:0.9rem;">
+            <button type="submit" style="padding:10px 18px; background:#111; color:#00ffcc; border:1px solid rgba(0,255,204,0.4); border-radius:8px; cursor:pointer; font-family:inherit;">Send</button>
+        </form>
+    </div>
 
     <!-- Custom prompt modal: window.prompt() exists in Electron but throws when
          actually called ("Script failed to execute") — it only ever worked when
@@ -200,6 +261,7 @@
                 <button class="brain-tab-btn" id="tab-facts" onclick="switchBrainTab('facts')" style="padding:6px 14px; background:#111; color:#00e5ff; border:1px solid #00e5ff; border-radius:6px; cursor:pointer; font-family:inherit;">📝 Facts & Context</button>
                 <button class="brain-tab-btn" id="tab-skills" onclick="switchBrainTab('skills')" style="padding:6px 14px; background:#111; color:#888; border:1px solid #333; border-radius:6px; cursor:pointer; font-family:inherit;">🛠️ Custom Skills</button>
                 <button class="brain-tab-btn" id="tab-rules" onclick="switchBrainTab('rules')" style="padding:6px 14px; background:#111; color:#888; border:1px solid #333; border-radius:6px; cursor:pointer; font-family:inherit;">📜 Learned Rules</button>
+                <button class="brain-tab-btn" id="tab-audit" onclick="switchBrainTab('audit')" style="padding:6px 14px; background:#111; color:#888; border:1px solid #333; border-radius:6px; cursor:pointer; font-family:inherit;">📜 Activity Log</button>
             </div>
             <div id="brain-tab-content" style="flex:1; overflow-y:auto; margin-top:14px; padding-right:6px; display:flex; flex-direction:column; gap:10px;">
                 <!-- Content dynamically populated -->
@@ -208,6 +270,206 @@
                 <span id="brain-stats" style="font-size:0.8rem; color:#888;">Loaded</span>
                 <button onclick="loadBrainData()" style="padding:5px 12px; background:#111; color:#00e5ff; border:1px solid rgba(0,229,255,0.4); border-radius:6px; cursor:pointer;">🔄 Refresh</button>
             </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:2050; justify-content:center; align-items:center;">
+        <div style="background:#0a0e17; border:1px solid #00ffcc; border-radius:12px; width:90%; max-width:520px; max-height:86vh; overflow-y:auto; box-shadow:0 0 30px rgba(0,255,204,0.3); padding:20px; display:flex; flex-direction:column; gap:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(0,255,204,0.2); padding-bottom:10px;">
+                <div style="font-size:1.1rem; font-weight:bold; color:#00ffcc; letter-spacing:2px;">⚙️ JARVIS SETTINGS</div>
+                <button onclick="closeSettingsModal()" style="background:none; border:none; color:#fff; font-size:1.3rem; cursor:pointer;">✕</button>
+            </div>
+            <label style="font-size:0.85rem; color:#aaa;">Custom Wake Word (also matches "hey &lt;word&gt;")
+                <input id="setting-wake-word" type="text" placeholder="jarvis" style="width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;">
+            </label>
+            <label style="font-size:0.85rem; color:#aaa;">Voice Pacing (<span id="setting-speed-label">0.90</span> length scale — lower is faster)
+                <input id="setting-speed" type="range" min="0.6" max="1.4" step="0.05" value="0.90" oninput="document.getElementById('setting-speed-label').innerText = Number(this.value).toFixed(2)" style="width:100%; margin-top:6px;">
+            </label>
+            <label style="font-size:0.85rem; color:#aaa;">Piper TTS Voice Model
+                <select id="setting-piper-voice" style="width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; background:#111; border:1px solid rgba(0,255,204,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;"></select>
+            </label>
+            <label style="font-size:0.85rem; color:#aaa;">Whisper STT Model (Electron tray)
+                <select id="setting-whisper-model" style="width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; background:#111; border:1px solid rgba(0,255,204,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;"></select>
+            </label>
+            <label style="font-size:0.85rem; color:#aaa;">Microphone Input Device
+                <select id="setting-mic-device" style="width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; background:#111; border:1px solid rgba(0,255,204,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;">
+                    <option value="">Default Microphone</option>
+                </select>
+            </label>
+            <label style="font-size:0.85rem; color:#aaa;">Speaker Output Device
+                <select id="setting-speaker-device" style="width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; background:#111; border:1px solid rgba(0,255,204,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;">
+                    <option value="">Default Output</option>
+                </select>
+            </label>
+            <label style="font-size:0.85rem; color:#aaa;">Voice VAD Sensitivity (<span id="setting-vad-label">0.015</span> — higher ignores more room noise)
+                <input id="setting-vad" type="range" min="0.005" max="0.050" step="0.005" value="0.015" oninput="document.getElementById('setting-vad-label').innerText = Number(this.value).toFixed(3)" style="width:100%; margin-top:6px;">
+            </label>
+            <label style="font-size:0.85rem; color:#aaa;">Fast Model (Routing / Simple turns)
+                <input id="setting-fast-model" type="text" placeholder="(Optional) LM Studio model id" style="width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;">
+            </label>
+            <label style="font-size:0.85rem; color:#aaa;">Heavy Model (Complex / Coding turns)
+                <input id="setting-heavy-model" type="text" placeholder="(Optional) LM Studio model id" style="width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;">
+            </label>
+            <label style="font-size:0.85rem; color:#aaa;">Reasoning Effort
+                <select id="setting-reasoning" style="width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; background:#111; border:1px solid rgba(0,255,204,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;">
+                    <option value="low">Low (fastest)</option>
+                    <option value="medium">Medium (balanced)</option>
+                    <option value="high">High (deepest)</option>
+                </select>
+            </label>
+            <label style="font-size:0.85rem; color:#aaa;">Calendar ICS Feed URL (optional, read-only — stored in secrets, leave blank to keep)
+                <input id="setting-ics-url" type="password" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics" style="width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;">
+            </label>
+            <div style="padding:10px;border:1px solid rgba(0,229,255,0.25);border-radius:6px;background:rgba(0,229,255,0.04);display:flex;flex-direction:column;gap:6px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span id="google-cal-status" style="font-size:0.82rem;color:#00e5ff;font-weight:bold;">Google Calendar (Two-Way OAuth)</span>
+                    <div style="display:flex;gap:6px;">
+                        <button type="button" onclick="connectGoogleCalendar()" class="jarvis-card-btn">🔗 Connect</button>
+                        <button type="button" id="google-disconnect-btn" onclick="disconnectGoogleCalendar()" class="jarvis-card-btn danger" style="display:none;">Disconnect</button>
+                    </div>
+                </div>
+                <input id="setting-google-client-id" type="text" placeholder="Google OAuth Client ID" style="width:100%; box-sizing:border-box; padding:6px 8px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.25); border-radius:5px; color:#00ffcc; font-family:inherit; font-size:0.8rem;">
+                <input id="setting-google-client-secret" type="password" placeholder="Google OAuth Client Secret (leave blank to keep)" style="width:100%; box-sizing:border-box; padding:6px 8px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.25); border-radius:5px; color:#00ffcc; font-family:inherit; font-size:0.8rem;">
+                <input id="setting-google-calendar-id" type="text" placeholder="Calendar ID (default: primary)" style="width:100%; box-sizing:border-box; padding:6px 8px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.25); border-radius:5px; color:#00ffcc; font-family:inherit; font-size:0.8rem;">
+            </div>
+            <label style="font-size:0.85rem; color:#aaa;">RSS / News Feed URLs (one URL per line, for briefing &amp; news digest)
+                <textarea id="setting-rss-feeds" rows="2" placeholder="https://news.ycombinator.com/rss" style="width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;"></textarea>
+            </label>
+            <label style="font-size:0.85rem; color:#aaa;">Home Assistant URL (optional, smart home)
+                <input id="setting-ha-url" type="text" placeholder="http://homeassistant.local:8123" style="width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;">
+            </label>
+            <label style="font-size:0.85rem; color:#aaa;">Home Assistant Long-Lived Token (leave blank to keep existing)
+                <input id="setting-ha-token" type="password" placeholder="Optional Bearer token" style="width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;">
+            </label>
+            <label style="font-size:0.85rem; color:#aaa; display:flex; align-items:center; gap:8px; cursor:pointer;">
+                <input id="setting-proactive" type="checkbox" checked>
+                Proactive alerts (upcoming calendar meetings, low battery, high RAM)
+            </label>
+            <label style="font-size:0.85rem; color:#aaa; display:flex; align-items:center; gap:8px; cursor:pointer;">
+                <input id="setting-persist-clipboard" type="checkbox" checked>
+                Persist clipboard history across restarts (last 20 items)
+            </label>
+            <label style="font-size:0.85rem; color:#aaa; display:flex; align-items:center; gap:8px; cursor:pointer;">
+                <input id="setting-barge-in" type="checkbox">
+                Voice barge-in (allow saying "stop" / wake word while speaking)
+            </label>
+            <label style="font-size:0.85rem; color:#aaa;">Telegram Bot Token (optional remote bot bridge — leave blank to keep)
+                <input id="setting-tg-token" type="password" placeholder="123456:ABC-DEF..." style="width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;">
+            </label>
+            <label style="font-size:0.85rem; color:#aaa;">Telegram Allowed Chat ID (required for Telegram access)
+                <input id="setting-tg-chat-id" type="text" placeholder="Your numeric Telegram chat ID" style="width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;">
+            </label>
+            <div style="padding:8px 10px;border:1px solid rgba(0,229,255,0.25);border-radius:6px;background:rgba(0,229,255,0.04);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="mobile-token-status" style="font-size:0.8rem;color:#9cc;">Mobile LAN companion (/mobile)</span>
+                <button type="button" onclick="generateMobileToken()" class="jarvis-card-btn">🔑 Generate Mobile Token</button>
+            </div>
+            <div id="mobile-token-output" style="display:none;font-size:0.78rem;color:#00ffcc;word-break:break-all;"></div>
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:6px;">
+                <button onclick="closeSettingsModal()" style="padding:8px 16px; background:#111; color:#888; border:1px solid #333; border-radius:6px; cursor:pointer; font-family:inherit;">Cancel</button>
+                <button onclick="saveSettings()" style="padding:8px 16px; background:#111; color:#00ffcc; border:1px solid #00ffcc; border-radius:6px; cursor:pointer; font-family:inherit;">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Schedule, Todos & Focus Modal -->
+    <div id="schedule-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:2050; justify-content:center; align-items:center;">
+        <div style="background:#0a0e17; border:1px solid #00e5ff; border-radius:12px; width:90%; max-width:680px; max-height:85vh; display:flex; flex-direction:column; box-shadow:0 0 30px rgba(0,229,255,0.3); padding:20px; overflow:hidden;">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(0,229,255,0.2); padding-bottom:10px;">
+                <div style="font-size:1.1rem; font-weight:bold; color:#00e5ff; letter-spacing:2px;">📅 SCHEDULE, TODOS &amp; FOCUS TIMER</div>
+                <button onclick="closeScheduleModal()" style="background:none; border:none; color:#fff; font-size:1.3rem; cursor:pointer;">✕</button>
+            </div>
+            <div id="focus-widget" style="margin-top:12px; padding:10px 12px; border:1px solid rgba(255,170,0,0.4); border-radius:8px; background:rgba(255,170,0,0.06); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div id="focus-widget-status" style="font-size:0.85rem; color:#ffcc55;">Focus Timer: Ready</div>
+                <div style="display:flex; gap:6px; align-items:center;">
+                    <input id="focus-mins" type="number" min="1" max="180" value="25" style="width:52px; padding:4px 6px; background:#111; border:1px solid #555; border-radius:4px; color:#ffcc55; font-family:inherit;">
+                    <input id="focus-task" type="text" placeholder="Task..." style="width:140px; padding:4px 8px; background:#111; border:1px solid #555; border-radius:4px; color:#eee; font-family:inherit;">
+                    <button onclick="startFocusFromModal()" class="jarvis-card-btn">▶ Start</button>
+                    <button onclick="stopFocusFromModal()" class="jarvis-card-btn danger">⏹ Stop</button>
+                </div>
+            </div>
+            <div style="flex:1; overflow-y:auto; margin-top:12px; display:flex; flex-direction:column; gap:14px;">
+                <div>
+                    <div style="color:#00ffcc; font-weight:bold; font-size:0.85rem; margin-bottom:6px;">UPCOMING CALENDAR (14 DAYS)</div>
+                    <div style="display:flex; gap:6px; margin-bottom:8px;">
+                        <input id="cal-title" type="text" placeholder="Event title..." style="flex:1; padding:6px 8px; background:#111; border:1px solid #333; border-radius:4px; color:#eee; font-family:inherit;">
+                        <input id="cal-when" type="text" placeholder="e.g. tomorrow 2pm" style="width:140px; padding:6px 8px; background:#111; border:1px solid #333; border-radius:4px; color:#eee; font-family:inherit;">
+                        <button onclick="addCalendarFromModal()" class="jarvis-card-btn">+ Event</button>
+                    </div>
+                    <div id="schedule-events-list" style="display:flex; flex-direction:column; gap:6px;"></div>
+                </div>
+                <div>
+                    <div style="color:#00ffcc; font-weight:bold; font-size:0.85rem; margin-bottom:6px;">TODOS</div>
+                    <div style="display:flex; gap:6px; margin-bottom:8px;">
+                        <input id="todo-content" type="text" placeholder="New todo item..." style="flex:1; padding:6px 8px; background:#111; border:1px solid #333; border-radius:4px; color:#eee; font-family:inherit;">
+                        <button onclick="addTodoFromModal()" class="jarvis-card-btn">+ Todo</button>
+                    </div>
+                    <div id="schedule-todos-list" style="display:flex; flex-direction:column; gap:6px;"></div>
+                </div>
+                <div>
+                    <div style="color:#00ffcc; font-weight:bold; font-size:0.85rem; margin-bottom:6px;">ACTIVE REMINDERS</div>
+                    <div id="schedule-reminders-list" style="display:flex; flex-direction:column; gap:6px;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Clipboard History Modal -->
+    <div id="clipboard-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:2050; justify-content:center; align-items:center;">
+        <div style="background:#0a0e17; border:1px solid #00e5ff; border-radius:12px; width:90%; max-width:650px; max-height:82vh; display:flex; flex-direction:column; box-shadow:0 0 30px rgba(0,229,255,0.3); padding:20px; overflow:hidden;">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(0,229,255,0.2); padding-bottom:10px;">
+                <div style="font-size:1.1rem; font-weight:bold; color:#00e5ff; letter-spacing:2px;">📋 CLIPBOARD HISTORY (LAST 20)</div>
+                <button onclick="closeClipboardModal()" style="background:none; border:none; color:#fff; font-size:1.3rem; cursor:pointer;">✕</button>
+            </div>
+            <div style="display:flex; gap:8px; margin-top:12px;">
+                <input id="clipboard-search" type="text" placeholder="Filter clipboard items..." oninput="loadClipboardData()" style="flex:1; padding:8px 10px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,229,255,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;">
+                <button onclick="clearClipboardFromModal()" class="jarvis-card-btn danger">🗑️ Clear</button>
+            </div>
+            <div id="clipboard-items-list" style="flex:1; overflow-y:auto; margin-top:12px; display:flex; flex-direction:column; gap:8px;"></div>
+        </div>
+    </div>
+
+    <!-- Knowledge Base (Local RAG) Modal -->
+    <div id="kb-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:2050; justify-content:center; align-items:center;">
+        <div style="background:#0a0e17; border:1px solid #00e5ff; border-radius:12px; width:90%; max-width:680px; max-height:84vh; display:flex; flex-direction:column; box-shadow:0 0 30px rgba(0,229,255,0.3); padding:20px; overflow:hidden;">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(0,229,255,0.2); padding-bottom:10px;">
+                <div style="font-size:1.1rem; font-weight:bold; color:#00e5ff; letter-spacing:2px;">📚 LOCAL KNOWLEDGE BASE (RAG)</div>
+                <button onclick="closeKbModal()" style="background:none; border:none; color:#fff; font-size:1.3rem; cursor:pointer;">✕</button>
+            </div>
+            <div style="display:flex; gap:6px; margin-top:12px;">
+                <input id="kb-folder-input" type="text" placeholder="Add folder path (e.g. C:\Users\...\Notes)..." style="flex:1; padding:7px 10px; background:#111; border:1px solid #333; border-radius:6px; color:#eee; font-family:inherit;">
+                <button onclick="addKbFolderFromModal()" class="jarvis-card-btn">+ Folder</button>
+                <button onclick="reindexKbFromModal()" class="jarvis-card-btn">🔄 Re-index</button>
+            </div>
+            <div id="kb-folders-list" style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;"></div>
+            <form onsubmit="return searchKbFromModal(event)" style="display:flex; gap:8px; margin-top:10px;">
+                <input id="kb-search-input" type="text" placeholder="Search inside PDFs, DOCX, notes, code..." style="flex:1; padding:8px 10px; background:rgba(0,0,0,0.5); border:1px solid rgba(0,229,255,0.3); border-radius:6px; color:#00ffcc; font-family:inherit;">
+                <button type="submit" class="jarvis-card-btn">🔍 Search</button>
+            </form>
+            <div id="kb-results-list" style="flex:1; overflow-y:auto; margin-top:12px; display:flex; flex-direction:column; gap:8px;"></div>
+        </div>
+    </div>
+
+    <!-- Automation Triggers Modal -->
+    <div id="triggers-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:2050; justify-content:center; align-items:center;">
+        <div style="background:#0a0e17; border:1px solid #00e5ff; border-radius:12px; width:90%; max-width:650px; max-height:84vh; display:flex; flex-direction:column; box-shadow:0 0 30px rgba(0,229,255,0.3); padding:20px; overflow:hidden;">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(0,229,255,0.2); padding-bottom:10px;">
+                <div style="font-size:1.1rem; font-weight:bold; color:#00e5ff; letter-spacing:2px;">⚡ EVENT-DRIVEN ROUTINE TRIGGERS</div>
+                <button onclick="closeTriggersModal()" style="background:none; border:none; color:#fff; font-size:1.3rem; cursor:pointer;">✕</button>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:12px;">
+                <input id="trg-name" type="text" placeholder="Trigger name..." style="padding:7px;background:#111;border:1px solid #333;border-radius:5px;color:#eee;font-family:inherit;">
+                <select id="trg-type" onchange="updateTriggerFormFields()" style="padding:7px;background:#111;border:1px solid #333;border-radius:5px;color:#00ffcc;font-family:inherit;">
+                    <option value="schedule">Schedule (HH:MM)</option>
+                    <option value="battery_below">Battery Below %</option>
+                    <option value="ram_above">RAM Above %</option>
+                    <option value="app_launched">When App Opens</option>
+                </select>
+                <select id="trg-routine" style="padding:7px;background:#111;border:1px solid #333;border-radius:5px;color:#00ffcc;font-family:inherit;"></select>
+                <input id="trg-param" type="text" placeholder="09:00" style="padding:7px;background:#111;border:1px solid #333;border-radius:5px;color:#eee;font-family:inherit;">
+            </div>
+            <button onclick="addTriggerFromModal()" class="jarvis-card-btn" style="margin-top:8px;align-self:flex-end;">+ Add Trigger</button>
+            <div id="triggers-list" style="flex:1; overflow-y:auto; margin-top:12px; display:flex; flex-direction:column; gap:8px;"></div>
         </div>
     </div>
 
@@ -227,14 +489,536 @@
         const discoveryPanel = document.getElementById('discovery-panel');
         const candidatesList = document.getElementById('candidates-list');
         const textInput = document.getElementById('text-input');
+        let customWakeWord = 'jarvis';
+        let voiceBargeInEnabled = false;
+        let vadEnergyThreshold = Number(localStorage.getItem('jarvis_vad_threshold')) || 0.015;
+        let selectedMicDeviceId = localStorage.getItem('jarvis_mic_device') || '';
+        let selectedSpeakerDeviceId = localStorage.getItem('jarvis_speaker_device') || '';
+        let activeFocusEndsAt = 0;
+        let activeFocusPhase = 'focus';
+        let activeFocusTask = '';
+        let lastTurnTiming = null;
+        let lmStatusState = { connected: null, model: '' };
+        let wakeAudioCtx = null;
+
+        function playWakeChime() {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                if (!wakeAudioCtx) wakeAudioCtx = new AudioCtx();
+                if (wakeAudioCtx.state === 'suspended') wakeAudioCtx.resume().catch(() => {});
+                const now = wakeAudioCtx.currentTime;
+                const tones = [
+                    { freq: 587.33, start: 0, dur: 0.09 },
+                    { freq: 880, start: 0.08, dur: 0.14 }
+                ];
+                for (const t of tones) {
+                    const osc = wakeAudioCtx.createOscillator();
+                    const gain = wakeAudioCtx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(t.freq, now + t.start);
+                    gain.gain.setValueAtTime(0.001, now + t.start);
+                    gain.gain.exponentialRampToValueAtTime(0.11, now + t.start + 0.015);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, now + t.start + t.dur);
+                    osc.connect(gain);
+                    gain.connect(wakeAudioCtx.destination);
+                    osc.start(now + t.start);
+                    osc.stop(now + t.start + t.dur + 0.01);
+                }
+            } catch {}
+        }
+
+        function updateLmStatusPill() {
+            const dot = document.getElementById('lm-dot');
+            const label = document.getElementById('lm-status-text');
+            if (!dot || !label) return;
+            dot.classList.remove('online', 'offline');
+            if (lmStatusState.connected === true) dot.classList.add('online');
+            else if (lmStatusState.connected === false) dot.classList.add('offline');
+
+            const shortModel = (lmStatusState.model || 'LM Studio').split('/').pop();
+            const connText = lmStatusState.connected === true
+                ? `Online: ${shortModel}`
+                : lmStatusState.connected === false
+                    ? `LM Offline (${shortModel})`
+                    : `Checking LM Studio...`;
+            const timingText = lastTurnTiming && Number.isFinite(lastTurnTiming.totalMs)
+                ? ` | ${(lastTurnTiming.totalMs / 1000).toFixed(1)}s`
+                : '';
+            label.textContent = connText + timingText;
+        }
+
+        function setAbortButtonVisible(visible) {
+            const btn = document.getElementById('abort-btn');
+            if (btn) btn.style.display = visible ? 'inline-block' : 'none';
+        }
+
+        function getWakeWordRegex(anchored = false) {
+            const rawWake = (customWakeWord || 'jarvis').trim().toLowerCase();
+            const escaped = rawWake.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const variants = rawWake === 'jarvis'
+                ? 'jarvis|jarves|jervis|jarvas|jarvus'
+                : escaped;
+            const core = `\\b(?:${variants}|hey (?:${variants})|ian|computer)\\b[,:.!]?\\s*`;
+            return new RegExp(anchored ? core + '(.*)' : core, 'i');
+        }
+
+        function matchesFuzzyWakeWord(text) {
+            return getWakeWordRegex(false).test(String(text || ''));
+        }
+
+        const SLASH_COMMANDS = [
+            { cmd: '/briefing', desc: 'Morning summary (calendar, todos, emails)', prompt: 'give me my morning briefing' },
+            { cmd: '/triage', desc: 'Sort unread inbox into categories', prompt: 'triage my inbox' },
+            { cmd: '/focus', desc: 'Start a Pomodoro focus timer (default 25m)', prompt: 'start focus timer for 25 minutes' },
+            { cmd: '/health', desc: 'Check CPU, RAM, disk, battery & processes', prompt: 'check pc health' },
+            { cmd: '/git', desc: 'Show repository branch and dirty files', prompt: 'check git status' },
+            { cmd: '/night', desc: 'Activate Night Workspace Mode', prompt: 'activate night mode' },
+            { cmd: '/coding', desc: 'Activate Coding Workspace Mode', prompt: 'activate coding mode' },
+            { cmd: '/news', desc: 'Fetch RSS tech/world news digest', prompt: 'get my news digest' },
+            { cmd: '/schedule', desc: 'Open Calendar, Reminders, Todos & Focus', modal: 'schedule' },
+            { cmd: '/kb', desc: 'Open Local Knowledge Base (RAG)', modal: 'kb' },
+            { cmd: '/triggers', desc: 'Open Automation Triggers & Routines', modal: 'triggers' },
+            { cmd: '/help', desc: 'Show available slash commands', modal: 'help' }
+        ];
+        let slashActiveIndex = 0;
+        let slashFiltered = [];
+
+        function renderSlashMenu(query) {
+            const menu = document.getElementById('slash-menu');
+            if (!menu) return;
+            if (!query || !query.startsWith('/') || /\s/.test(query.slice(1))) {
+                menu.style.display = 'none';
+                slashFiltered = [];
+                return;
+            }
+            const needle = query.toLowerCase();
+            slashFiltered = SLASH_COMMANDS.filter(item => item.cmd.startsWith(needle));
+            if (slashFiltered.length === 0) {
+                menu.style.display = 'none';
+                return;
+            }
+            if (slashActiveIndex >= slashFiltered.length) slashActiveIndex = 0;
+            menu.innerHTML = '';
+            slashFiltered.forEach((item, idx) => {
+                const row = document.createElement('div');
+                row.className = 'slash-item' + (idx === slashActiveIndex ? ' active' : '');
+                row.innerHTML = `<span class="slash-cmd">${escapeHtml(item.cmd)}</span><span class="slash-desc">${escapeHtml(item.desc)}</span>`;
+                row.onmousedown = (ev) => {
+                    ev.preventDefault();
+                    runSlashItem(item);
+                };
+                menu.appendChild(row);
+            });
+            menu.style.display = 'block';
+        }
+
+        function runSlashItem(item) {
+            const menu = document.getElementById('slash-menu');
+            if (menu) menu.style.display = 'none';
+            slashFiltered = [];
+            textInput.value = '';
+            if (item.modal === 'schedule') { openScheduleModal(); return; }
+            if (item.modal === 'kb') { openKbModal(); return; }
+            if (item.modal === 'triggers') { openTriggersModal(); return; }
+            if (item.modal === 'help') {
+                appendMessage('System', SLASH_COMMANDS.map(c => `${c.cmd} — ${c.desc}`).join('\n'));
+                return;
+            }
+            appendMessage('User', item.prompt);
+            sendToJarvis(item.prompt);
+        }
+
+        textInput.addEventListener('input', () => {
+            slashActiveIndex = 0;
+            renderSlashMenu(textInput.value.trim());
+        });
+
+        textInput.addEventListener('keydown', (e) => {
+            const menu = document.getElementById('slash-menu');
+            if (!menu || menu.style.display !== 'block' || slashFiltered.length === 0) return;
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                slashActiveIndex = (slashActiveIndex + 1) % slashFiltered.length;
+                renderSlashMenu(textInput.value.trim());
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                slashActiveIndex = (slashActiveIndex - 1 + slashFiltered.length) % slashFiltered.length;
+                renderSlashMenu(textInput.value.trim());
+            } else if (e.key === 'Tab') {
+                e.preventDefault();
+                const picked = slashFiltered[slashActiveIndex];
+                if (picked) {
+                    textInput.value = picked.cmd + ' ';
+                    renderSlashMenu('');
+                }
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                renderSlashMenu('');
+            }
+        });
+
+        textInput.addEventListener('blur', () => {
+            setTimeout(() => renderSlashMenu(''), 150);
+        });
+
+        async function uploadDocumentFile(file) {
+            if (!file) return;
+            try {
+                const lowerName = (file.name || '').toLowerCase();
+                let payload;
+                if (lowerName.endsWith('.pdf') || lowerName.endsWith('.docx')) {
+                    const bytes = new Uint8Array(await file.arrayBuffer());
+                    let bin = '';
+                    const chunk = 0x8000;
+                    for (let i = 0; i < bytes.length; i += chunk) {
+                        bin += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + chunk)));
+                    }
+                    payload = { name: file.name, encoding: 'base64', content: btoa(bin) };
+                } else {
+                    const content = await file.text();
+                    payload = { name: file.name, encoding: 'utf8', content };
+                }
+                const res = await fetch(`${window.location.origin}/api/upload-context`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Upload failed');
+                appendMessage('System', `📄 ${data.message}`);
+            } catch (err) {
+                appendMessage('System', `Document upload failed: ${err.message}`);
+            }
+        }
+
+        function handleDocInputChange(event) {
+            const file = event.target?.files?.[0];
+            if (file) uploadDocumentFile(file);
+            event.target.value = '';
+        }
+
+        chatLog.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            chatLog.style.borderColor = '#00e5ff';
+        });
+        chatLog.addEventListener('dragleave', () => {
+            chatLog.style.borderColor = 'rgba(0, 255, 204, 0.2)';
+        });
+        chatLog.addEventListener('drop', (e) => {
+            e.preventDefault();
+            chatLog.style.borderColor = 'rgba(0, 255, 204, 0.2)';
+            const file = e.dataTransfer?.files?.[0];
+            if (file) uploadDocumentFile(file);
+        });
+
+        async function loadSettings() {
+            try {
+                const res = await fetch(`${window.location.origin}/api/settings`);
+                if (!res.ok) return;
+                const s = await res.json();
+                if (s.wake_word) customWakeWord = s.wake_word;
+                voiceBargeInEnabled = s.voice_barge_in === true;
+                const ww = document.getElementById('setting-wake-word');
+                const sp = document.getElementById('setting-speed');
+                const spl = document.getElementById('setting-speed-label');
+                const fm = document.getElementById('setting-fast-model');
+                const hm = document.getElementById('setting-heavy-model');
+                const re = document.getElementById('setting-reasoning');
+                const ics = document.getElementById('setting-ics-url');
+                const haUrl = document.getElementById('setting-ha-url');
+                const haTok = document.getElementById('setting-ha-token');
+                const pro = document.getElementById('setting-proactive');
+                const pclip = document.getElementById('setting-persist-clipboard');
+                const barge = document.getElementById('setting-barge-in');
+                const piperSel = document.getElementById('setting-piper-voice');
+                const whisperSel = document.getElementById('setting-whisper-model');
+                const tgChat = document.getElementById('setting-tg-chat-id');
+                const tgTok = document.getElementById('setting-tg-token');
+                const mobStatus = document.getElementById('mobile-token-status');
+                const rssEl = document.getElementById('setting-rss-feeds');
+                const personaSel = document.getElementById('persona-select');
+                const vadEl = document.getElementById('setting-vad');
+                const vadLbl = document.getElementById('setting-vad-label');
+                if (ww) ww.value = customWakeWord;
+                if (sp && spl) {
+                    sp.value = String(s.speech_length_scale ?? 0.90);
+                    spl.innerText = Number(sp.value).toFixed(2);
+                }
+                if (vadEl && vadLbl) {
+                    vadEl.value = String(vadEnergyThreshold);
+                    vadLbl.innerText = vadEnergyThreshold.toFixed(3);
+                }
+                if (personaSel && s.persona) personaSel.value = s.persona;
+                if (rssEl) rssEl.value = Array.isArray(s.rss_feeds) ? s.rss_feeds.join('\n') : '';
+                populateAudioDeviceSelectors();
+                if (piperSel) {
+                    piperSel.innerHTML = '';
+                    const voices = Array.isArray(s.available_piper_voices) && s.available_piper_voices.length > 0
+                        ? s.available_piper_voices
+                        : [s.piper_voice || 'jarvis-high.onnx'];
+                    voices.forEach(v => {
+                        const opt = document.createElement('option');
+                        opt.value = v;
+                        opt.text = v;
+                        if (v === s.piper_voice) opt.selected = true;
+                        piperSel.appendChild(opt);
+                    });
+                }
+                if (whisperSel) {
+                    whisperSel.innerHTML = '';
+                    let wModels = [s.whisper_model || 'ggml-tiny.en.bin'];
+                    let wCurrent = s.whisper_model || 'ggml-tiny.en.bin';
+                    if (window.jarvisTray && typeof window.jarvisTray.listWhisperModels === 'function') {
+                        try {
+                            const wInfo = await window.jarvisTray.listWhisperModels();
+                            if (Array.isArray(wInfo?.models) && wInfo.models.length > 0) wModels = wInfo.models;
+                            if (wInfo?.current) wCurrent = wInfo.current;
+                        } catch {}
+                    }
+                    wModels.forEach(m => {
+                        const opt = document.createElement('option');
+                        opt.value = m;
+                        opt.text = m;
+                        if (m === wCurrent) opt.selected = true;
+                        whisperSel.appendChild(opt);
+                    });
+                }
+                if (fm) fm.value = s.fast_model || '';
+                if (hm) hm.value = s.heavy_model || '';
+                if (re) re.value = s.reasoning_effort || 'medium';
+                if (ics) {
+                    ics.value = '';
+                    ics.placeholder = s.calendar_ics_url_set ? '(ICS secret URL saved — leave blank to keep)' : 'https://calendar.google.com/calendar/ical/.../basic.ics';
+                }
+                const gCid = document.getElementById('setting-google-client-id');
+                const gSec = document.getElementById('setting-google-client-secret');
+                const gCalId = document.getElementById('setting-google-calendar-id');
+                const gStatus = document.getElementById('google-cal-status');
+                const gDisc = document.getElementById('google-disconnect-btn');
+                if (gCid) gCid.value = s.google_client_id || '';
+                if (gSec) {
+                    gSec.value = '';
+                    gSec.placeholder = s.google_client_secret_set ? '(Client Secret saved — leave blank to keep)' : 'Google OAuth Client Secret';
+                }
+                if (gCalId) gCalId.value = s.google_calendar_id || 'primary';
+                if (gStatus) gStatus.textContent = s.google_connected ? 'Google Calendar: ✅ Connected' : 'Google Calendar (Two-Way OAuth)';
+                if (gDisc) gDisc.style.display = s.google_connected ? 'inline-block' : 'none';
+                if (haUrl) haUrl.value = s.home_assistant_url || '';
+                if (haTok) haTok.value = '';
+                if (tgChat) tgChat.value = s.telegram_allowed_chat_id || '';
+                if (tgTok) tgTok.value = '';
+                if (mobStatus) {
+                    mobStatus.textContent = s.mobile_access_token_set
+                        ? 'Mobile LAN (/mobile): Token active'
+                        : 'Mobile LAN (/mobile): No token set yet';
+                }
+                if (pro) pro.checked = s.proactive_alerts !== false;
+                if (pclip) pclip.checked = s.persist_clipboard !== false;
+                if (barge) barge.checked = voiceBargeInEnabled;
+                if (voiceMode === 'WAKE' && statusText.innerText !== 'THINKING' && audioPlayer.paused && wakeWordEnabled) {
+                    statusText.innerText = `SAY "${customWakeWord.toUpperCase()}" TO ACTIVATE`;
+                }
+            } catch {}
+        }
+
+        function openSettingsModal() {
+            loadSettings();
+            document.getElementById('settings-modal').style.display = 'flex';
+        }
+
+        function closeSettingsModal() {
+            document.getElementById('settings-modal').style.display = 'none';
+        }
+
+        async function generateMobileToken() {
+            try {
+                const res = await fetch(`${window.location.origin}/api/settings/generate-mobile-token`, { method: 'POST' });
+                const data = await res.json();
+                if (data.token) {
+                    const out = document.getElementById('mobile-token-output');
+                    const statusEl = document.getElementById('mobile-token-status');
+                    if (statusEl) statusEl.textContent = 'Mobile LAN (/mobile): Token active';
+                    if (out) {
+                        out.style.display = 'block';
+                        out.textContent = `Token: ${data.token} — Open http://<your-PC-IP>:3000/mobile?token=${data.token}`;
+                    }
+                }
+            } catch {}
+        }
+
+        async function populateAudioDeviceSelectors() {
+            const micSel = document.getElementById('setting-mic-device');
+            const spkSel = document.getElementById('setting-speaker-device');
+            if (!navigator.mediaDevices?.enumerateDevices) return;
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                if (micSel) {
+                    micSel.innerHTML = '<option value="">Default Microphone</option>';
+                    devices.filter(d => d.kind === 'audioinput').forEach(d => {
+                        const opt = document.createElement('option');
+                        opt.value = d.deviceId;
+                        opt.text = d.label || `Microphone (${d.deviceId.slice(0, 6)})`;
+                        if (d.deviceId === selectedMicDeviceId) opt.selected = true;
+                        micSel.appendChild(opt);
+                    });
+                }
+                if (spkSel) {
+                    spkSel.innerHTML = '<option value="">Default Output</option>';
+                    devices.filter(d => d.kind === 'audiooutput').forEach(d => {
+                        const opt = document.createElement('option');
+                        opt.value = d.deviceId;
+                        opt.text = d.label || `Speaker (${d.deviceId.slice(0, 6)})`;
+                        if (d.deviceId === selectedSpeakerDeviceId) opt.selected = true;
+                        spkSel.appendChild(opt);
+                    });
+                }
+            } catch {}
+        }
+
+        async function switchSelectedPersona() {
+            const sel = document.getElementById('persona-select');
+            if (!sel || !sel.value) return;
+            try {
+                const res = await fetch(`${window.location.origin}/api/settings`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ persona: sel.value })
+                });
+                if (res.ok) appendMessage('System', `🎭 Switched persona to **${sel.options[sel.selectedIndex].text}**.`);
+            } catch {}
+        }
+
+        async function saveSettings() {
+            try {
+                const whisperChosen = document.getElementById('setting-whisper-model')?.value || '';
+                const vadRaw = Number(document.getElementById('setting-vad')?.value);
+                if (Number.isFinite(vadRaw) && vadRaw >= 0.003 && vadRaw <= 0.1) {
+                    vadEnergyThreshold = vadRaw;
+                    localStorage.setItem('jarvis_vad_threshold', String(vadRaw));
+                }
+                const nextMic = document.getElementById('setting-mic-device')?.value || '';
+                const nextSpk = document.getElementById('setting-speaker-device')?.value || '';
+                selectedMicDeviceId = nextMic;
+                selectedSpeakerDeviceId = nextSpk;
+                localStorage.setItem('jarvis_mic_device', nextMic);
+                localStorage.setItem('jarvis_speaker_device', nextSpk);
+                if (nextSpk && typeof audioPlayer.setSinkId === 'function') {
+                    audioPlayer.setSinkId(nextSpk).catch(() => {});
+                }
+                const rssLines = (document.getElementById('setting-rss-feeds')?.value || '')
+                    .split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+
+                const payload = {
+                    wake_word: document.getElementById('setting-wake-word').value.trim() || 'jarvis',
+                    speech_length_scale: Number(document.getElementById('setting-speed').value),
+                    piper_voice: document.getElementById('setting-piper-voice')?.value || '',
+                    whisper_model: whisperChosen,
+                    fast_model: document.getElementById('setting-fast-model').value.trim(),
+                    heavy_model: document.getElementById('setting-heavy-model').value.trim(),
+                    reasoning_effort: document.getElementById('setting-reasoning').value,
+                    calendar_ics_url: document.getElementById('setting-ics-url').value.trim(),
+                    google_client_id: document.getElementById('setting-google-client-id')?.value.trim() || '',
+                    google_client_secret: document.getElementById('setting-google-client-secret')?.value.trim() || '',
+                    google_calendar_id: document.getElementById('setting-google-calendar-id')?.value.trim() || 'primary',
+                    rss_feeds: rssLines,
+                    home_assistant_url: document.getElementById('setting-ha-url').value.trim(),
+                    home_assistant_token: document.getElementById('setting-ha-token').value.trim(),
+                    telegram_allowed_chat_id: document.getElementById('setting-tg-chat-id')?.value.trim() || '',
+                    telegram_bot_token: document.getElementById('setting-tg-token')?.value.trim() || '',
+                    proactive_alerts: Boolean(document.getElementById('setting-proactive').checked),
+                    persist_clipboard: Boolean(document.getElementById('setting-persist-clipboard')?.checked),
+                    voice_barge_in: Boolean(document.getElementById('setting-barge-in')?.checked)
+                };
+                if (whisperChosen && window.jarvisTray && typeof window.jarvisTray.setWhisperModel === 'function') {
+                    await window.jarvisTray.setWhisperModel(whisperChosen).catch(() => {});
+                }
+                const res = await fetch(`${window.location.origin}/api/settings`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Failed to save settings');
+                customWakeWord = data.settings.wake_word || 'jarvis';
+                voiceBargeInEnabled = data.settings.voice_barge_in === true;
+                closeSettingsModal();
+                appendMessage('System', `⚙️ Settings saved (wake word: "${customWakeWord}", voice scale: ${data.settings.speech_length_scale}).`);
+                if (voiceMode === 'WAKE' && wakeWordEnabled && audioPlayer.paused) {
+                    statusText.innerText = `SAY "${customWakeWord.toUpperCase()}" TO ACTIVATE`;
+                }
+            } catch (err) {
+                appendMessage('System', `Failed to save settings: ${err.message}`);
+            }
+        }
+
+        async function connectGoogleCalendar() {
+            const clientId = document.getElementById('setting-google-client-id')?.value.trim() || '';
+            const clientSecret = document.getElementById('setting-google-client-secret')?.value.trim() || '';
+            const calendarId = document.getElementById('setting-google-calendar-id')?.value.trim() || 'primary';
+            if (clientId || clientSecret) {
+                await fetch(`${window.location.origin}/api/settings`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        google_client_id: clientId,
+                        ...(clientSecret ? { google_client_secret: clientSecret } : {}),
+                        google_calendar_id: calendarId
+                    })
+                }).catch(() => {});
+            }
+            window.open(`${window.location.origin}/google/login`, '_blank');
+        }
+
+        async function disconnectGoogleCalendar() {
+            await fetch(`${window.location.origin}/api/google/disconnect`, { method: 'POST' });
+            loadSettings();
+        }
 
         function handleTextSubmit(event) {
             event.preventDefault();
-            const text = textInput.value.trim();
-            if (!text) return false;
+            const rawText = textInput.value.trim();
+            if (!rawText) return false;
+            const menu = document.getElementById('slash-menu');
+            if (menu && menu.style.display === 'block' && slashFiltered.length > 0 && rawText.startsWith('/')) {
+                const picked = slashFiltered[slashActiveIndex] || slashFiltered[0];
+                if (picked && rawText === picked.cmd) {
+                    runSlashItem(picked);
+                    return false;
+                }
+            }
+            renderSlashMenu('');
+
+            const focusArgMatch = rawText.match(/^\/focus(?:\s+(\d+))?$/i);
+            if (focusArgMatch) {
+                textInput.value = '';
+                const mins = focusArgMatch[1] ? Number(focusArgMatch[1]) : 25;
+                const prompt = `start focus timer for ${mins} minutes`;
+                appendMessage('User', prompt);
+                sendToJarvis(prompt);
+                return false;
+            }
+
+            if (rawText.startsWith('/')) {
+                const cmdToken = rawText.split(/\s+/)[0].toLowerCase();
+                const matched = SLASH_COMMANDS.find(c => c.cmd === cmdToken);
+                if (matched) {
+                    const extraArgs = rawText.slice(cmdToken.length).trim();
+                    if (matched.modal) {
+                        runSlashItem(matched);
+                        return false;
+                    }
+                    const fullPrompt = extraArgs ? `${matched.prompt} ${extraArgs}` : matched.prompt;
+                    textInput.value = '';
+                    appendMessage('User', fullPrompt);
+                    sendToJarvis(fullPrompt);
+                    return false;
+                }
+            }
+
             textInput.value = '';
-            appendMessage('User', text);
-            sendToJarvis(text);
+            appendMessage('User', rawText);
+            sendToJarvis(rawText);
             return false;
         }
 
@@ -247,7 +1031,7 @@
             const yRel = (event.clientY - rect.top) / rect.height;
             const name = await showTextPrompt("What is the name of this UI element? (e.g. 'Spotify Search Bar')", '');
             if (!name) return;
-            const res = await fetch('http://localhost:3000/api/learn-ui', {
+            const res = await fetch(window.location.origin + '/api/learn-ui', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ name, xRel, yRel })
@@ -260,8 +1044,13 @@
         // 1. Discovery Polling
         setInterval(async () => {
             try {
-                const res = await fetch('http://localhost:3000/api/status');
+                const res = await fetch(window.location.origin + '/api/status');
                 const state = await res.json();
+                lmStatusState = {
+                    connected: Boolean(state.lmConnected),
+                    model: state.lmModel || lmStatusState.model || ''
+                };
+                updateLmStatusPill();
                 
                 if (state.discoveryActive) {
                     discoveryPanel.style.display = 'block';
@@ -298,8 +1087,230 @@
             } catch (e) {}
         }, 1500);
 
+        // Poll background notifications (e.g. email watcher alerts)
+        setInterval(async () => {
+            try {
+                const res = await fetch(window.location.origin + '/api/notifications');
+                const data = await res.json();
+                if (Array.isArray(data.notifications) && data.notifications.length > 0) {
+                    data.notifications.forEach(n => {
+                        appendMessage('JARVIS', `🔔 ${n.title}: ${n.message}`);
+                    });
+                }
+            } catch (e) {}
+        }, 10000);
+
+        // Live SSE status, streamed token preview, and sentence-chunked TTS
+        let isRequestInFlight = false;
+        let streamPreviewText = '';
+        let spokenCommittedText = '';
+        let syncPrintTimer = null;
+        let pendingFinalCommit = null;
+        let audioQueue = [];
+        let isPlayingQueuedAudio = false;
+        let pendingNextVoiceMode = 'WAKE';
+        let emailWatcherActive = false;
+
+        function stopSyncedPrint(commitCurrentChunk = false, chunkFullText = '') {
+            if (syncPrintTimer) {
+                clearInterval(syncPrintTimer);
+                syncPrintTimer = null;
+            }
+            if (commitCurrentChunk && chunkFullText) {
+                spokenCommittedText = (spokenCommittedText ? spokenCommittedText + ' ' : '') + chunkFullText;
+                renderLiveSpeechBubble(spokenCommittedText);
+            }
+        }
+
+        function renderLiveSpeechBubble(displayText) {
+            if (!displayText) return;
+            let bubble = document.getElementById('live-stream-bubble');
+            if (!bubble) {
+                bubble = document.createElement('div');
+                bubble.id = 'live-stream-bubble';
+                bubble.style.cssText = 'opacity:0.95; padding:6px 10px; margin:4px 0; border-left:2px solid #00ffcc; font-size:0.9rem; color:#bff; white-space:pre-wrap;';
+                chatLog.appendChild(bubble);
+            }
+            bubble.innerText = `JARVIS: ${displayText}`;
+            chatLog.scrollTop = chatLog.scrollHeight;
+        }
+
+        function startSyncedPrint(chunkText) {
+            stopSyncedPrint(false);
+            if (!chunkText) return;
+            const words = chunkText.trim().split(/\s+/);
+            const prefix = spokenCommittedText;
+            const showCount = (count) => {
+                const part = words.slice(0, Math.max(1, count)).join(' ');
+                renderLiveSpeechBubble(prefix ? `${prefix} ${part}` : part);
+            };
+            showCount(1);
+            syncPrintTimer = setInterval(() => {
+                if (audioPlayer.paused) return;
+                const dur = audioPlayer.duration;
+                if (dur && Number.isFinite(dur) && dur > 0) {
+                    const ratio = Math.min(1, Math.max(0, audioPlayer.currentTime / dur));
+                    const count = Math.ceil(ratio * words.length);
+                    showCount(count);
+                }
+            }, 50);
+        }
+
+        function flushPendingFinalCommit() {
+            if (!pendingFinalCommit) return;
+            const info = pendingFinalCommit;
+            pendingFinalCommit = null;
+            clearStreamBubble();
+            appendMessage('JARVIS', info.text, info.timing);
+            if (info.weatherCard) appendWeatherCard(info.weatherCard);
+            if (info.cards) appendRichCards(info.cards);
+            if (info.screenshotUrl) appendScreenshotCard(info.screenshotUrl, info.screenshotPath);
+        }
+
+        function clearStreamBubble() {
+            stopSyncedPrint(false);
+            streamPreviewText = '';
+            spokenCommittedText = '';
+            const el = document.getElementById('live-stream-bubble');
+            if (el) el.remove();
+        }
+
+        function updateWatcherButton() {
+            const btn = document.getElementById('watcher-toggle');
+            if (!btn) return;
+            btn.innerText = emailWatcherActive ? '📧 Email Alerts: ON' : '📧 Email Alerts: OFF';
+            btn.style.color = emailWatcherActive ? '#00ffcc' : '#8bbdcc';
+            btn.style.borderColor = emailWatcherActive ? 'rgba(0,255,204,0.6)' : 'rgba(139,189,204,0.4)';
+        }
+
+        async function toggleEmailWatcher() {
+            try {
+                const res = await fetch(window.location.origin + '/api/watchers', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ emailWatcherEnabled: !emailWatcherActive })
+                });
+                const data = await res.json();
+                emailWatcherActive = !!data.emailWatcherEnabled;
+                updateWatcherButton();
+            } catch {}
+        }
+
+        async function loadAvailableModels() {
+            const sel = document.getElementById('model-select');
+            if (!sel) return;
+            try {
+                const res = await fetch(window.location.origin + '/api/models');
+                const data = await res.json();
+                sel.innerHTML = '';
+                const models = Array.isArray(data.models) ? data.models : [];
+                if (models.length === 0) {
+                    const opt = document.createElement('option');
+                    opt.value = data.current || '';
+                    opt.text = `Model: ${data.current || 'local-model'}`;
+                    sel.appendChild(opt);
+                    return;
+                }
+                models.forEach((m) => {
+                    const opt = document.createElement('option');
+                    opt.value = m;
+                    opt.text = m;
+                    if (m === data.current) opt.selected = true;
+                    sel.appendChild(opt);
+                });
+            } catch {}
+        }
+
+        async function switchSelectedModel() {
+            const sel = document.getElementById('model-select');
+            if (!sel || !sel.value) return;
+            statusText.innerText = `SWITCHING MODEL...`;
+            try {
+                const res = await fetch(window.location.origin + '/api/models/switch', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ model: sel.value })
+                });
+                const data = await res.json();
+                appendMessage('System', data.text || `Switched model to ${sel.value}`);
+            } catch (e) {
+                appendMessage('System', `Model switch failed: ${e.message}`);
+            } finally {
+                resetUI();
+            }
+        }
+
+        (async () => {
+            loadSettings();
+            loadAvailableModels();
+            loadChatSessions(true);
+            refreshFocusPill();
+            try {
+                const wRes = await fetch(window.location.origin + '/api/watchers');
+                const wData = await wRes.json();
+                emailWatcherActive = !!wData.emailWatcherEnabled;
+                updateWatcherButton();
+            } catch {}
+        })();
+
+        function bargeInAndListen() {
+            if (!audioPlayer.paused || voiceMode === 'SPEAKING') {
+                stopAudioPlayback();
+                if (!recognition) initSpeechRecognition();
+                setVoiceMode('COMMAND');
+                return;
+            }
+            toggleListening();
+        }
+
+        if (window.jarvisTray && typeof window.jarvisTray.onHotkeyListen === 'function') {
+            window.jarvisTray.onHotkeyListen(() => bargeInAndListen());
+        }
+
+        try {
+            const evtSource = new EventSource(`${window.location.origin}/api/events`);
+            evtSource.onmessage = (e) => {
+                try {
+                    const evt = JSON.parse(e.data);
+                    if (evt.type === 'focus_update' && evt.focus) {
+                        applyFocusState(evt.focus);
+                        return;
+                    }
+                    if (evt.type === 'notification') {
+                        appendMessage('JARVIS', `🔔 ${evt.title}: ${evt.message}`);
+                        if (evt.audioUrl && !isRequestInFlight && audioPlayer.paused && !isPlayingQueuedAudio) {
+                            playAudio(evt.audioUrl, voiceMode);
+                        }
+                        return;
+                    }
+                    if (!isRequestInFlight) return;
+                    if (evt.type === 'status' || evt.type === 'tool') {
+                        const label = String(evt.text || 'THINKING').toUpperCase();
+                        if (!isPlayingQueuedAudio && audioPlayer.paused) {
+                            statusText.innerText = label;
+                        }
+                        reportHudState('THINKING', String(evt.text || ''), true);
+                        if (evt.type === 'tool') clearStreamBubble();
+                    } else if (evt.type === 'token' && evt.delta) {
+                        streamPreviewText += evt.delta;
+                        if (!isPlayingQueuedAudio && audioPlayer.paused) {
+                            statusText.innerText = 'PREPARING VOICE...';
+                        }
+                        reportHudState('RESPONDING', streamPreviewText.slice(-70), true);
+                    } else if (evt.type === 'audio_chunk' && evt.url) {
+                        enqueueAudioChunk({ url: evt.url, text: evt.text || '' });
+                    } else if (evt.type === 'done') {
+                        if (evt.timing) {
+                            lastTurnTiming = evt.timing;
+                            updateLmStatusPill();
+                        }
+                    }
+                } catch {}
+            };
+        } catch (e) {}
+
         async function confirmLearn(path) {
-            const res = await fetch('http://localhost:3000/api/confirm-learn', {
+            const res = await fetch(window.location.origin + '/api/confirm-learn', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path })
@@ -310,7 +1321,7 @@
         }
 
         function cancelDiscovery() {
-            fetch('http://localhost:3000/api/confirm-learn', {
+            fetch(window.location.origin + '/api/confirm-learn', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path: null })
@@ -369,7 +1380,7 @@
 
         async function toggleInputRecording() {
             if (inputRecordingActive) {
-                await fetch('http://localhost:3000/api/input-recording/stop', { method: 'POST' });
+                await fetch(window.location.origin + '/api/input-recording/stop', { method: 'POST' });
                 inputRecordingActive = false;
                 updateRecordButton();
                 appendMessage('System', 'Input recording stopped.');
@@ -377,7 +1388,7 @@
             }
             const targetApp = await showTextPrompt("Which app should JARVIS watch while you click/type? (e.g. \"Spotify\")\n\nLeave blank to record from ANY app — not recommended, since it'll capture keystrokes in whatever window has focus, including anything unrelated.", 'Spotify');
             if (targetApp === null) return; // user cancelled
-            const res = await fetch('http://localhost:3000/api/input-recording/start', {
+            const res = await fetch(window.location.origin + '/api/input-recording/start', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ targetApp: targetApp.trim() })
@@ -392,7 +1403,7 @@
         // while recording was left on from a previous page load).
         (async () => {
             try {
-                const res = await fetch('http://localhost:3000/api/input-recording/status');
+                const res = await fetch(window.location.origin + '/api/input-recording/status');
                 const data = await res.json();
                 inputRecordingActive = !!data.active;
                 updateRecordButton(data.targetApp);
@@ -513,7 +1524,7 @@
                 // 90% Quality JPEG for crystal-clear text, numbers and UI details
                 const base64Image = visionCanvas.toDataURL('image/jpeg', 0.90);
 
-                await fetch('http://localhost:3000/api/live-frame', {
+                await fetch(window.location.origin + '/api/live-frame', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ image: base64Image })
@@ -523,7 +1534,7 @@
 
         async function clearConversationContext() {
             try {
-                const res = await fetch('http://localhost:3000/api/clear', { method: 'POST' });
+                const res = await fetch(window.location.origin + '/api/clear', { method: 'POST' });
                 const data = await res.json();
                 chatLog.innerHTML = '';
                 appendMessage('System', 'Context memory cleared. All persistent memories and learned actions remain intact.');
@@ -536,12 +1547,57 @@
 
         let echoSuppressionUntil = 0;
 
-        function playAudio(url, nextMode = 'WAKE') {
-            setVoiceMode('SPEAKING');
-            echoSuppressionUntil = Date.now() + 999999; // Suppress mic input during playback
+        const preloadedAudioMap = new Map();
 
-            // Abort recognition immediately to clear any internal Chromium audio buffers
-            if (recognition && isMicRunning) {
+        function preloadAudioChunk(url) {
+            if (!url || preloadedAudioMap.has(url)) return;
+            try {
+                const a = new Audio(`${window.location.origin}${url}`);
+                a.preload = 'auto';
+                a.load();
+                preloadedAudioMap.set(url, a);
+                if (preloadedAudioMap.size > 16) {
+                    const firstKey = preloadedAudioMap.keys().next().value;
+                    preloadedAudioMap.delete(firstKey);
+                }
+            } catch {}
+        }
+
+        function enqueueAudioChunk(chunk) {
+            const item = typeof chunk === 'string' ? { url: chunk, text: '' } : chunk;
+            preloadAudioChunk(item.url);
+            audioQueue.push(item);
+            if (!isPlayingQueuedAudio && audioPlayer.paused) {
+                playNextQueuedChunk();
+            }
+        }
+
+        function playNextQueuedChunk() {
+            if (audioQueue.length === 0) {
+                isPlayingQueuedAudio = false;
+                if (!isRequestInFlight) {
+                    flushPendingFinalCommit();
+                    resetUI(pendingNextVoiceMode);
+                    echoSuppressionUntil = Date.now() + 450;
+                }
+                return;
+            }
+            isPlayingQueuedAudio = true;
+            const nextItem = audioQueue.shift();
+            playAudio(nextItem.url, pendingNextVoiceMode, true, nextItem.text);
+        }
+
+        function playAudio(url, nextMode = 'WAKE', fromQueue = false, syncedText = '') {
+            if (!fromQueue) {
+                audioQueue = [];
+                isPlayingQueuedAudio = false;
+            }
+            pendingNextVoiceMode = nextMode;
+            setVoiceMode('SPEAKING');
+            echoSuppressionUntil = voiceBargeInEnabled ? Date.now() + 300 : Date.now() + 999999;
+
+            // Abort recognition immediately unless voice barge-in is enabled
+            if (!voiceBargeInEnabled && recognition && isMicRunning) {
                 try { recognition.abort(); } catch (e) {}
             }
 
@@ -551,17 +1607,27 @@
             if (audioControls) audioControls.style.display = 'flex';
             if (pauseBtn) pauseBtn.innerText = "⏸️ PAUSE";
 
+            if (syncedText) {
+                startSyncedPrint(syncedText);
+            }
+
             const onPlaybackFinished = () => {
-                // Single call with the real target mode — calling resetUI() (defaults
-                // to WAKE) and then setVoiceMode(nextMode) right after fired
-                // ensureMicRunning() twice back-to-back, which is exactly the race
-                // the `starting` guard above exists to survive. No reason to still
-                // trigger it every single time when one call does the same thing.
-                resetUI(nextMode);
-                echoSuppressionUntil = Date.now() + 450; // 450ms acoustic grace period for room reverb
+                if (syncedText) {
+                    stopSyncedPrint(true, syncedText);
+                }
+                if (audioQueue.length > 0) {
+                    playNextQueuedChunk();
+                    return;
+                }
+                isPlayingQueuedAudio = false;
+                if (!isRequestInFlight) {
+                    flushPendingFinalCommit();
+                    resetUI(pendingNextVoiceMode);
+                    echoSuppressionUntil = Date.now() + 450; // 450ms acoustic grace period for room reverb
+                }
             };
 
-            audioPlayer.src = 'http://localhost:3000' + url;
+            audioPlayer.src = `${window.location.origin}${url}`;
             audioPlayer.onended = onPlaybackFinished;
             audioPlayer.onerror = onPlaybackFinished;
             audioPlayer.load();
@@ -594,6 +1660,10 @@
         }
 
         function stopAudioPlayback() {
+            audioQueue = [];
+            isPlayingQueuedAudio = false;
+            stopSyncedPrint(false);
+            flushPendingFinalCommit();
             audioPlayer.pause();
             audioPlayer.currentTime = 0;
             if (audioControls) audioControls.style.display = 'none';
@@ -621,6 +1691,12 @@
         let wakeTriggerCooldown = false;
         let speechSilenceTimer = null;
 
+        function reportHudState(status, detail, active) {
+            if (window.jarvisTray && typeof window.jarvisTray.setHudState === 'function') {
+                window.jarvisTray.setHudState({ status, detail, active: !!active });
+            }
+        }
+
         function setVoiceMode(mode) {
             voiceMode = mode;
             // Only present when running inside the Electron tray shell (see
@@ -630,13 +1706,15 @@
             if (mode === 'WAKE') {
                 arcReactor.classList.remove('listening', 'speaking');
                 if (audioPlayer.paused && statusText.innerText !== "THINKING") {
-                    statusText.innerText = wakeWordEnabled ? 'SAY "JARVIS" TO ACTIVATE' : 'SYSTEM ONLINE';
+                    statusText.innerText = wakeWordEnabled ? `SAY "${customWakeWord.toUpperCase()}" TO ACTIVATE` : 'SYSTEM ONLINE';
                 }
+                if (!isRequestInFlight) reportHudState('JARVIS', 'Idle', false);
                 ensureMicRunning();
             } else if (mode === 'COMMAND') {
                 arcReactor.classList.add('listening');
                 arcReactor.classList.remove('speaking');
                 statusText.innerText = "LISTENING...";
+                reportHudState('LISTENING', 'Speak now...', true);
                 ensureMicRunning();
                 clearTimeout(commandTimeoutTimer);
                 // The whole point of Conversation Mode (or actively teaching via
@@ -656,6 +1734,7 @@
                 arcReactor.classList.remove('listening');
                 arcReactor.classList.add('speaking');
                 statusText.innerText = "SPEAKING";
+                reportHudState('SPEAKING', spokenCommittedText.slice(-70) || 'Speaking...', true);
             }
         }
 
@@ -702,10 +1781,25 @@
                 stopAudioPlayback();
                 return;
             }
+            if (voiceMode === 'SPEAKING' && voiceBargeInEnabled) {
+                const wakeMatch = fullTranscript.match(getWakeWordRegex(true));
+                if (wakeMatch) {
+                    const after = (wakeMatch[1] || '').trim();
+                    playWakeChime();
+                    stopAudioPlayback();
+                    if (after && isFinal) {
+                        appendMessage('User', after);
+                        sendToJarvis(after);
+                    } else {
+                        setVoiceMode('COMMAND');
+                    }
+                }
+                return;
+            }
 
             if (voiceMode === 'WAKE') {
                 if (wakeTriggerCooldown) return;
-                const match = fullTranscript.match(/\b(?:jarvis|hey jarvis|ian|computer)\b[,:.!]?\s*(.*)/i);
+                const match = fullTranscript.match(getWakeWordRegex(true));
                 if (match) {
                     let command = match[1].trim().replace(/^[\s.,!?;:]+|[\s.,!?;:]+$/g, '');
                     if (!/[a-zA-Z0-9]/.test(command)) command = '';
@@ -730,6 +1824,7 @@
                         } else {
                             wakeTriggerCooldown = true;
                             setTimeout(() => { wakeTriggerCooldown = false; }, 2000);
+                            playWakeChime();
                             handleWakeAck();
                         }
                     } else if (command) {
@@ -751,7 +1846,7 @@
                 clearTimeout(commandTimeoutTimer);
                 statusText.innerText = `HEARD: "${fullTranscript}"`;
 
-                const cleanText = fullTranscript.replace(/\b(?:jarvis|hey jarvis|ian|computer)\b[,:.!]?\s*/i, '').trim();
+                const cleanText = fullTranscript.replace(getWakeWordRegex(false), '').trim();
 
                 if (cleanText) {
                     clearTimeout(speechSilenceTimer);
@@ -861,9 +1956,13 @@
                 if (running || starting) return;
                 starting = true;
                 try {
-                    micStream = await navigator.mediaDevices.getUserMedia({
-                        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-                    });
+                    const audioConstraint = {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true,
+                        ...(selectedMicDeviceId ? { deviceId: { exact: selectedMicDeviceId } } : {})
+                    };
+                    micStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
                 } catch (e) {
                     starting = false;
                     if (shim.onerror) shim.onerror({ error: 'not-allowed' });
@@ -888,7 +1987,7 @@
                     const rms = Math.sqrt(sumSquares / input.length);
                     const frameMs = (input.length / audioContext.sampleRate) * 1000;
 
-                    if (rms > SILENCE_RMS_THRESHOLD) {
+                    if (rms > vadEnergyThreshold) {
                         hasSpeech = true;
                         silenceMs = 0;
                     } else {
@@ -1064,8 +2163,9 @@
         }
 
         async function handleWakeAck() {
+            playWakeChime();
             try {
-                const res = await fetch('http://localhost:3000/api/wake-ack');
+                const res = await fetch(window.location.origin + '/api/wake-ack');
                 const data = await res.json();
                 appendMessage('JARVIS', data.text);
                 if (data.audioUrl) {
@@ -1120,10 +2220,65 @@
             }
         }, { once: false });
 
-        function appendMessage(sender, text) {
+        function copyCodeBlock(btn) {
+            const code = btn?.dataset?.code || '';
+            navigator.clipboard?.writeText(code).then(() => {
+                btn.textContent = 'Copied!';
+                setTimeout(() => { btn.textContent = 'Copy'; }, 1200);
+            }).catch(() => {});
+        }
+
+        function renderSafeMarkdown(rawText) {
+            const src = String(rawText || '');
+            const blocks = [];
+            const withPlaceholders = src.replace(/```([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```/g, (_m, _lang, body) => {
+                const idx = blocks.length;
+                blocks.push(body.replace(/\n$/, ''));
+                return `%%JARVIS_CODE_BLOCK_${idx}%%`;
+            });
+
+            let html = escapeHtml(withPlaceholders);
+            const links = [];
+            html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_m, label, url) => {
+                const idx = links.length;
+                links.push(`<a href="${url}" target="_blank" rel="noopener">${label}</a>`);
+                return `%%JARVIS_LINK_${idx}%%`;
+            });
+            html = html.replace(/`([^`\n]+)`/g, '<code class="jarvis-inline">$1</code>');
+            html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+            html = html.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+            html = html.replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+            html = html.replace(/%%JARVIS_LINK_(\d+)%%/g, (_m, idxStr) => links[Number(idxStr)] || '');
+            html = html.replace(/\n/g, '<br>');
+
+            html = html.replace(/%%JARVIS_CODE_BLOCK_(\d+)%%/g, (_m, idxStr) => {
+                const code = blocks[Number(idxStr)] || '';
+                const safeAttr = escapeHtml(code);
+                return `<pre class="jarvis-code"><button class="copy-code-btn" data-code="${safeAttr}" onclick="copyCodeBlock(this)">Copy</button><code>${escapeHtml(code)}</code></pre>`;
+            });
+            return html;
+        }
+
+        function appendMessage(sender, text, timing) {
             const msgDiv = document.createElement('div');
             msgDiv.className = `message ${sender.toLowerCase()}`;
-            msgDiv.innerHTML = `<strong>${sender}:</strong> ${text.replace(/\*\*/g, '')}`;
+            const label = document.createElement('strong');
+            label.textContent = `${sender}: `;
+            const body = document.createElement('span');
+            body.className = 'jarvis-msg-body';
+            body.innerHTML = sender.toLowerCase() === 'user' ? escapeHtml(text).replace(/\n/g, '<br>') : renderSafeMarkdown(text);
+            msgDiv.appendChild(label);
+            msgDiv.appendChild(body);
+            if (timing && Number.isFinite(timing.totalMs)) {
+                const meta = document.createElement('div');
+                meta.className = 'jarvis-latency';
+                const totalSec = (timing.totalMs / 1000).toFixed(1);
+                const llmSec = (Number(timing.llmMs || 0) / 1000).toFixed(1);
+                const ttsSec = (Number(timing.ttsMs || 0) / 1000).toFixed(1);
+                const modelShort = String(timing.model || '').split('/').pop();
+                meta.textContent = `⚡ ${totalSec}s (LLM ${llmSec}s, TTS ${ttsSec}s)${modelShort ? ' • ' + modelShort : ''}`;
+                msgDiv.appendChild(meta);
+            }
             chatLog.appendChild(msgDiv);
             chatLog.scrollTop = chatLog.scrollHeight;
         }
@@ -1154,7 +2309,7 @@
             const card = document.createElement('div');
             card.className = 'screenshot-card';
             const image = document.createElement('img');
-            image.src = 'http://localhost:3000' + url;
+            image.src = window.location.origin + '' + url;
             image.alt = 'Latest JARVIS screenshot';
             image.onclick = teachElement;
             image.title = 'Click on any part of this screenshot to teach JARVIS its exact position';
@@ -1178,7 +2333,17 @@
         }
 
         window.addEventListener('keydown', (e) => {
-            if (e.code === 'Space' && document.activeElement !== textInput) {
+            if (e.code === 'Escape' && isRequestInFlight) {
+                e.preventDefault();
+                abortInFlightRequest();
+                return;
+            }
+            if (e.code === 'Escape' && (!audioPlayer.paused || voiceMode === 'SPEAKING')) {
+                e.preventDefault();
+                bargeInAndListen();
+                return;
+            }
+            if (e.code === 'Space' && document.activeElement !== textInput && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
                 e.preventDefault();
                 if (!audioPlayer.paused || statusText.innerText === 'PAUSED') {
                     toggleAudioPause();
@@ -1188,13 +2353,45 @@
             }
         });
 
-        async function sendToJarvis(text) {
-            statusText.innerText = "THINKING";
+        let activeChatFetchController = null;
+
+        async function abortInFlightRequest() {
+            if (!isRequestInFlight && !activeChatFetchController) return;
+            statusText.innerText = 'STOPPING...';
+            setAbortButtonVisible(false);
             try {
-                const response = await fetch('http://localhost:3000/api/chat', {
+                await fetch(`${window.location.origin}/api/chat/abort`, { method: 'POST' });
+            } catch {}
+            if (activeChatFetchController) {
+                try { activeChatFetchController.abort(); } catch {}
+                activeChatFetchController = null;
+            }
+            stopAudioPlayback();
+            isRequestInFlight = false;
+            pendingFinalCommit = null;
+            clearStreamBubble();
+            resetUI((conversationModeEnabled || inputRecordingActive) ? 'COMMAND' : 'WAKE');
+        }
+
+        async function sendToJarvis(text) {
+            if (activeChatFetchController) {
+                try { activeChatFetchController.abort(); } catch {}
+            }
+            activeChatFetchController = new AbortController();
+            isRequestInFlight = true;
+            setAbortButtonVisible(true);
+            audioQueue = [];
+            isPlayingQueuedAudio = false;
+            pendingFinalCommit = null;
+            clearStreamBubble();
+            statusText.innerText = "THINKING";
+            reportHudState('THINKING', text.slice(0, 70), true);
+            try {
+                const response = await fetch(`${window.location.origin}/api/chat`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ message: text })
+                    body: JSON.stringify({ message: text }),
+                    signal: activeChatFetchController.signal
                 });
 
                 if (!response.ok) {
@@ -1203,9 +2400,14 @@
                 }
 
                 const data = await response.json();
-                appendMessage('JARVIS', data.text);
-                if (data.weatherCard) appendWeatherCard(data.weatherCard);
-                if (data.screenshotUrl) appendScreenshotCard(data.screenshotUrl, data.screenshotPath);
+                activeChatFetchController = null;
+                isRequestInFlight = false;
+                setAbortButtonVisible(false);
+
+                if (data.timing) {
+                    lastTurnTiming = data.timing;
+                    updateLmStatusPill();
+                }
 
                 // Sync the RECORD button in case this turn auto-started/stopped recording
                 // (e.g. a spoken "watch me" — see server.ts) rather than the button itself.
@@ -1224,9 +2426,47 @@
                 // Mode explicitly turned on — then stay in COMMAND so a follow-up like
                 // answering "yes" doesn't need "Jarvis" said again first.
                 const nextMode = (conversationModeEnabled || inputRecordingActive) ? 'COMMAND' : 'WAKE';
-                if (data.audioUrl) playAudio(data.audioUrl, nextMode);
-                else resetUI(nextMode);
+                pendingNextVoiceMode = nextMode;
+
+                if (data.audioUrl) {
+                    pendingFinalCommit = {
+                        text: data.text,
+                        timing: data.timing,
+                        weatherCard: data.weatherCard,
+                        cards: data.cards,
+                        screenshotUrl: data.screenshotUrl,
+                        screenshotPath: data.screenshotPath
+                    };
+                    playAudio(data.audioUrl, nextMode, false, data.text);
+                } else if (data.streamedAudio && (isPlayingQueuedAudio || audioQueue.length > 0)) {
+                    pendingFinalCommit = {
+                        text: data.text,
+                        timing: data.timing,
+                        weatherCard: data.weatherCard,
+                        cards: data.cards,
+                        screenshotUrl: data.screenshotUrl,
+                        screenshotPath: data.screenshotPath
+                    };
+                } else {
+                    clearStreamBubble();
+                    appendMessage('JARVIS', data.text, data.timing);
+                    if (data.weatherCard) appendWeatherCard(data.weatherCard);
+                    if (data.cards) appendRichCards(data.cards);
+                    if (data.screenshotUrl) appendScreenshotCard(data.screenshotUrl, data.screenshotPath);
+                    resetUI(nextMode);
+                }
+                loadChatSessions(false);
             } catch (error) {
+                activeChatFetchController = null;
+                isRequestInFlight = false;
+                setAbortButtonVisible(false);
+                pendingFinalCommit = null;
+                clearStreamBubble();
+                if (error && error.name === 'AbortError') {
+                    appendMessage('System', 'Generation stopped, Sir.');
+                    resetUI();
+                    return;
+                }
                 console.error("API Error:", error);
                 appendMessage('System', `Error: ${error.message}`);
                 resetUI();
@@ -1234,7 +2474,7 @@
         }
 
         // Brain Inspector Logic
-        let currentBrainData = { profile: {}, skills: [], rules: [], facts: [] };
+        let currentBrainData = { profile: {}, skills: [], rules: [], facts: [], audit: [] };
         let activeBrainTab = 'facts';
 
         function openBrainInspector() {
@@ -1262,13 +2502,20 @@
 
         async function loadBrainData() {
             try {
-                const res = await fetch('http://localhost:3000/api/brain');
-                if (res.ok) {
-                    currentBrainData = await res.json();
-                    document.getElementById('brain-stats').innerText = 
-                        `Facts: ${currentBrainData.facts.length} | Skills: ${currentBrainData.skills.length} | Rules: ${currentBrainData.rules.length}`;
-                    renderBrainContent();
+                const [brainRes, auditRes] = await Promise.all([
+                    fetch(`${window.location.origin}/api/brain`),
+                    fetch(`${window.location.origin}/api/audit`)
+                ]);
+                if (brainRes.ok) {
+                    currentBrainData = await brainRes.json();
                 }
+                if (auditRes.ok) {
+                    const aud = await auditRes.json();
+                    currentBrainData.audit = Array.isArray(aud.entries) ? aud.entries : [];
+                }
+                document.getElementById('brain-stats').innerText =
+                    `Facts: ${currentBrainData.facts.length} | Skills: ${currentBrainData.skills.length} | Rules: ${currentBrainData.rules.length} | Audit: ${(currentBrainData.audit || []).length}`;
+                renderBrainContent();
             } catch (e) {
                 console.error("Failed to load brain data:", e);
             }
@@ -1345,18 +2592,820 @@
                         container.appendChild(card);
                     });
                 }
+            } else if (activeBrainTab === 'audit') {
+                const clearRow = document.createElement('div');
+                clearRow.style.cssText = 'display:flex;justify-content:flex-end;margin-bottom:4px;';
+                const clearBtn = document.createElement('button');
+                clearBtn.className = 'jarvis-card-btn danger';
+                clearBtn.textContent = '🗑️ Clear Log';
+                clearBtn.onclick = async () => {
+                    await fetch(`${window.location.origin}/api/audit`, { method: 'DELETE' });
+                    loadBrainData();
+                };
+                clearRow.appendChild(clearBtn);
+                container.appendChild(clearRow);
+
+                const entries = currentBrainData.audit || [];
+                if (entries.length === 0) {
+                    container.innerHTML += '<div style="color:#666; text-align:center; padding:20px;">No tool actions logged yet.</div>';
+                } else {
+                    entries.slice(0, 60).forEach(aud => {
+                        const card = document.createElement('div');
+                        card.style.cssText = 'background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.1); border-radius:8px; padding:10px; display:flex; justify-content:space-between; align-items:flex-start; gap:8px;';
+                        const info = document.createElement('div');
+                        info.style.flex = '1';
+                        info.innerHTML = `<span style="font-size:0.75rem;color:${aud.success ? '#00ffcc' : '#ff4d79'};background:rgba(0,255,204,0.1);padding:2px 6px;border-radius:4px;margin-right:6px;">${escapeHtml(aud.toolName)}</span>
+                            <span style="font-size:0.75rem;color:#888;">${aud.durationMs}ms • ${new Date(aud.timestamp).toLocaleTimeString()}</span>
+                            <div style="font-size:0.8rem;color:#ddd;margin-top:4px;">${escapeHtml(aud.outcomePreview)}</div>`;
+                        card.appendChild(info);
+                        if (aud.replayInput) {
+                            const repBtn = document.createElement('button');
+                            repBtn.className = 'jarvis-card-btn';
+                            repBtn.textContent = '↻ Replay';
+                            repBtn.onclick = () => {
+                                closeBrainInspector();
+                                appendMessage('User', aud.replayInput);
+                                sendToJarvis(aud.replayInput);
+                            };
+                            card.appendChild(repBtn);
+                        }
+                        container.appendChild(card);
+                    });
+                }
             }
         }
 
         async function deleteBrainItem(type, id) {
             try {
-                const res = await fetch(`http://localhost:3000/api/brain/${type}/${id}`, { method: 'DELETE' });
+                const res = await fetch(`${window.location.origin}/api/brain/${type}/${id}`, { method: 'DELETE' });
                 if (res.ok) {
                     loadBrainData();
                 }
             } catch (e) {
                 console.error("Failed to delete memory item:", e);
             }
+        }
+
+        function escapeHtml(str) {
+            return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        function appendRichCards(cards) {
+            if (!cards || typeof cards !== 'object') return;
+
+            if (cards.emailDraft) {
+                const d = cards.emailDraft;
+                const card = document.createElement('div');
+                card.className = 'jarvis-card';
+                card.innerHTML = `
+                    <div class="jarvis-card-title"><span>📧 EMAIL DRAFT READY</span><span style="font-size:0.75rem;color:#8bbdcc;">${escapeHtml(d.account || 'default')}</span></div>
+                    <div><strong>To:</strong> ${escapeHtml(d.to)}</div>
+                    <div><strong>Subject:</strong> ${escapeHtml(d.subject)}</div>
+                    <div style="margin-top:6px;padding:8px;background:rgba(0,0,0,0.35);border-radius:5px;white-space:pre-wrap;color:#eee;">${escapeHtml(d.body)}</div>
+                    <div class="jarvis-card-actions">
+                        <button class="jarvis-card-btn" onclick="confirmPendingCard(true, this)">✅ Send Email</button>
+                        <button class="jarvis-card-btn danger" onclick="confirmPendingCard(false, this)">✖ Cancel</button>
+                    </div>`;
+                chatLog.appendChild(card);
+            }
+
+            if (cards.emailEvent) {
+                const ev = cards.emailEvent;
+                const card = document.createElement('div');
+                card.className = 'jarvis-card';
+                card.innerHTML = `
+                    <div class="jarvis-card-title"><span>📅 EVENT DETECTED IN EMAIL</span><span style="font-size:0.75rem;color:#8bbdcc;">${escapeHtml(ev.account || 'email')}</span></div>
+                    <div><strong>Title:</strong> ${escapeHtml(ev.title)}</div>
+                    <div><strong>When:</strong> ${escapeHtml(ev.when)}</div>`;
+                const actions = document.createElement('div');
+                actions.className = 'jarvis-card-actions';
+                const addBtn = document.createElement('button');
+                addBtn.className = 'jarvis-card-btn';
+                addBtn.textContent = '📅 Add to Calendar';
+                addBtn.onclick = () => addEmailEventToCalendar(ev.title, ev.when, addBtn);
+                actions.appendChild(addBtn);
+                card.appendChild(actions);
+                chatLog.appendChild(card);
+            }
+
+            if (cards.pcHealth) {
+                const h = cards.pcHealth;
+                const ramPct = h.totalMemGB > 0 ? Math.min(100, Math.round((h.usedMemGB / h.totalMemGB) * 100)) : 0;
+                const card = document.createElement('div');
+                card.className = 'jarvis-card';
+                card.innerHTML = `
+                    <div class="jarvis-card-title"><span>🖥️ PC HEALTH TELEMETRY</span><span>C: ${h.freeDiskGB} GB Free${h.battery !== null ? ` | 🔋 ${h.battery}%` : ''}</span></div>
+                    <div>CPU Load: <strong>${h.cpu}%</strong></div>
+                    <div class="health-meter"><div class="health-meter-fill" style="width:${Math.min(100, h.cpu)}%;"></div></div>
+                    <div>Memory: <strong>${h.usedMemGB} / ${h.totalMemGB} GB (${ramPct}%)</strong></div>
+                    <div class="health-meter"><div class="health-meter-fill" style="width:${ramPct}%;background:${ramPct > 85 ? 'linear-gradient(90deg,#ffaa00,#ff0055)' : 'linear-gradient(90deg,#00ffcc,#00aaff)'};"></div></div>
+                    <div style="font-size:0.75rem;color:#9cc;">Top processes: ${escapeHtml(h.topProcs)}</div>`;
+                if (Array.isArray(h.topProcessList) && h.topProcessList.length > 0) {
+                    const pRow = document.createElement('div');
+                    pRow.className = 'jarvis-card-actions';
+                    h.topProcessList.forEach(proc => {
+                        const btn = document.createElement('button');
+                        btn.className = 'jarvis-card-btn danger';
+                        btn.textContent = `✖ ${proc.name} (${proc.memMB}MB)`;
+                        btn.title = `Terminate ${proc.name} (PID ${proc.pid})`;
+                        btn.onclick = () => killProcessFromCard(proc.pid, proc.name, btn);
+                        pRow.appendChild(btn);
+                    });
+                    card.appendChild(pRow);
+                }
+                chatLog.appendChild(card);
+            }
+
+            if (cards.gitStatus && cards.gitStatus.isRepo) {
+                const gs = cards.gitStatus;
+                const card = document.createElement('div');
+                card.className = 'jarvis-card';
+                const filesHtml = (gs.dirtyFiles || []).slice(0, 10).map(f =>
+                    `<div style="font-size:0.76rem;color:#cde;"><strong>${escapeHtml(f.status)}</strong> ${escapeHtml(f.file)}</div>`
+                ).join('');
+                card.innerHTML = `
+                    <div class="jarvis-card-title"><span>🌿 GIT REPOSITORY (${escapeHtml(gs.branch)})</span><span>${gs.dirtyFiles.length} changed</span></div>
+                    ${filesHtml || '<div style="font-size:0.78rem;color:#8bbdcc;">Clean working tree.</div>'}
+                    <div class="jarvis-card-actions">
+                        <button class="jarvis-card-btn" onclick="viewGitDiffFromCard()">📄 View Diff</button>
+                        <button class="jarvis-card-btn" onclick="appendMessage('User','run npm test'); sendToJarvis('run npm test');">🧪 Run Tests</button>
+                    </div>`;
+                chatLog.appendChild(card);
+            }
+
+            if (cards.spotify) {
+                const sp = cards.spotify;
+                const card = document.createElement('div');
+                card.className = 'jarvis-card';
+                card.innerHTML = `
+                    <div class="jarvis-card-title"><span>🎵 SPOTIFY</span><span style="font-size:0.75rem;color:#1db954;">${escapeHtml(sp.actionLabel || 'Playing')}</span></div>
+                    <div style="font-size:0.95rem;color:#fff;font-weight:bold;">${escapeHtml(sp.title)}</div>
+                    ${sp.artist ? `<div style="color:#9cc;margin-top:2px;">${escapeHtml(sp.artist)}</div>` : ''}
+                    <div class="jarvis-card-actions">
+                        <button class="jarvis-card-btn" onclick="spotifyQuick('previous')">⏮ Prev</button>
+                        <button class="jarvis-card-btn" onclick="spotifyQuick('play_pause')">⏯ Play/Pause</button>
+                        <button class="jarvis-card-btn" onclick="spotifyQuick('next')">⏭ Next</button>
+                    </div>`;
+                chatLog.appendChild(card);
+            }
+
+            if (cards.fileSearch && Array.isArray(cards.fileSearch.matches) && cards.fileSearch.matches.length > 0) {
+                const fsData = cards.fileSearch;
+                const card = document.createElement('div');
+                card.className = 'jarvis-card';
+                const header = document.createElement('div');
+                header.className = 'jarvis-card-title';
+                header.innerHTML = `<span>📁 FILE MATCHES ("${escapeHtml(fsData.query)}")</span><span>${fsData.matches.length} found</span>`;
+                card.appendChild(header);
+
+                fsData.matches.forEach(m => {
+                    const row = document.createElement('div');
+                    row.className = 'file-row';
+                    const info = document.createElement('div');
+                    info.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;';
+                    info.innerHTML = `<strong>${escapeHtml(m.name)}</strong> <span style="color:#888;font-size:0.75rem;">(${m.sizeKB} KB)</span><div style="font-size:0.72rem;color:#7aa;">${escapeHtml(m.path)}</div>`;
+                    const acts = document.createElement('div');
+                    acts.style.cssText = 'display:flex;gap:6px;flex-shrink:0;';
+
+                    const readBtn = document.createElement('button');
+                    readBtn.className = 'jarvis-card-btn';
+                    readBtn.textContent = '📖 Read';
+                    readBtn.onclick = () => {
+                        const msg = `read the file ${m.path}`;
+                        appendMessage('User', msg);
+                        sendToJarvis(msg);
+                    };
+
+                    const openBtn = document.createElement('button');
+                    openBtn.className = 'jarvis-card-btn';
+                    openBtn.textContent = '📂 Folder';
+                    openBtn.onclick = () => openLocalPath(m.path);
+
+                    acts.appendChild(readBtn);
+                    acts.appendChild(openBtn);
+                    row.appendChild(info);
+                    row.appendChild(acts);
+                    card.appendChild(row);
+                });
+                chatLog.appendChild(card);
+            }
+
+            chatLog.scrollTop = chatLog.scrollHeight;
+        }
+
+        async function confirmPendingCard(confirm, btn) {
+            if (btn && btn.parentElement) {
+                btn.parentElement.querySelectorAll('button').forEach(b => { b.disabled = true; });
+            }
+            try {
+                const res = await fetch(`${window.location.origin}/api/confirm-pending`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ confirm })
+                });
+                const data = await res.json();
+                appendMessage('JARVIS', data.text || (confirm ? 'Confirmed.' : 'Cancelled.'));
+            } catch (e) {
+                appendMessage('System', `Confirmation failed: ${e.message}`);
+            }
+        }
+
+        async function addEmailEventToCalendar(title, when, btn) {
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Adding...';
+            }
+            try {
+                const res = await fetch(`${window.location.origin}/api/calendar`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ title, when, notes: 'Added from email suggestion' })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+                if (btn) btn.textContent = '✅ Added to Calendar';
+                appendMessage('JARVIS', data.reply || `Added "${title}" (${when}) to your calendar, Sir.`);
+            } catch (e) {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = '📅 Add to Calendar';
+                }
+                appendMessage('System', `Calendar add failed: ${e.message}`);
+            }
+        }
+
+        async function openLocalPath(targetPath) {
+            try {
+                await fetch(`${window.location.origin}/api/open-path`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: targetPath })
+                });
+            } catch {}
+        }
+
+        async function spotifyQuick(action) {
+            try {
+                const res = await fetch(`${window.location.origin}/api/spotify/quick`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action })
+                });
+                const data = await res.json();
+                if (data.text) appendMessage('JARVIS', data.text);
+            } catch {}
+        }
+
+        // --- Multi-Chat Sessions ---
+        async function loadChatSessions(renderMessages = false) {
+            try {
+                const res = await fetch(`${window.location.origin}/api/chats`);
+                if (!res.ok) return;
+                const data = await res.json();
+                const sel = document.getElementById('chat-session-select');
+                if (sel && Array.isArray(data.sessions)) {
+                    sel.innerHTML = '';
+                    data.sessions.forEach(s => {
+                        const opt = document.createElement('option');
+                        opt.value = s.id;
+                        opt.text = s.title || 'New Chat';
+                        if (s.id === data.activeId) opt.selected = true;
+                        sel.appendChild(opt);
+                    });
+                }
+                if (renderMessages && Array.isArray(data.activeMessages)) {
+                    chatLog.innerHTML = '';
+                    data.activeMessages.forEach(m => {
+                        if (m.role === 'user') appendMessage('User', String(m.content || ''));
+                        else if (m.role === 'assistant') appendMessage('JARVIS', String(m.content || ''));
+                    });
+                }
+            } catch {}
+        }
+
+        async function createNewChatSession() {
+            try {
+                const res = await fetch(`${window.location.origin}/api/chats`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({})
+                });
+                if (res.ok) {
+                    chatLog.innerHTML = '';
+                    appendMessage('System', 'Started a new conversation thread.');
+                    loadChatSessions(false);
+                }
+            } catch {}
+        }
+
+        async function switchChatSession() {
+            const sel = document.getElementById('chat-session-select');
+            if (!sel || !sel.value) return;
+            try {
+                const res = await fetch(`${window.location.origin}/api/chats/${encodeURIComponent(sel.value)}/switch`, { method: 'POST' });
+                if (res.ok) {
+                    const data = await res.json();
+                    chatLog.innerHTML = '';
+                    (data.messages || []).forEach(m => {
+                        if (m.role === 'user') appendMessage('User', String(m.content || ''));
+                        else if (m.role === 'assistant') appendMessage('JARVIS', String(m.content || ''));
+                    });
+                }
+            } catch {}
+        }
+
+        function exportActiveChat() {
+            const sel = document.getElementById('chat-session-select');
+            const id = sel?.value;
+            if (!id) return;
+            window.open(`${window.location.origin}/api/chats/${encodeURIComponent(id)}/export`, '_blank');
+        }
+
+        // --- Schedule, Todos & Focus Timer Modal ---
+        function applyFocusState(focus) {
+            const pill = document.getElementById('focus-pill');
+            const widgetStatus = document.getElementById('focus-widget-status');
+            if (focus && focus.active && focus.state) {
+                activeFocusEndsAt = focus.state.endsAt;
+                activeFocusPhase = focus.state.phase;
+                activeFocusTask = focus.state.task;
+                updateFocusCountdownUi();
+            } else {
+                activeFocusEndsAt = 0;
+                if (pill) pill.style.display = 'none';
+                if (widgetStatus) {
+                    const stats = focus?.stats || {};
+                    widgetStatus.textContent = `Focus Timer: Ready (${stats.completedSessions || 0} completed, ${stats.totalFocusMinutes || 0}m total)`;
+                }
+            }
+        }
+
+        function updateFocusCountdownUi() {
+            if (!activeFocusEndsAt) return;
+            const rem = Math.max(0, Math.ceil((activeFocusEndsAt - Date.now()) / 1000));
+            const mm = String(Math.floor(rem / 60)).padStart(2, '0');
+            const ss = String(rem % 60).padStart(2, '0');
+            const label = `${activeFocusPhase === 'break' ? '☕ Break' : '🎯 Focus'}: ${mm}:${ss}`;
+            const pill = document.getElementById('focus-pill');
+            const widgetStatus = document.getElementById('focus-widget-status');
+            if (pill) {
+                pill.style.display = 'inline-block';
+                pill.textContent = label;
+            }
+            if (widgetStatus) {
+                widgetStatus.textContent = `${label} — ${activeFocusTask}`;
+            }
+        }
+
+        setInterval(updateFocusCountdownUi, 1000);
+
+        async function refreshFocusPill() {
+            try {
+                const res = await fetch(`${window.location.origin}/api/focus`);
+                if (res.ok) applyFocusState(await res.json());
+            } catch {}
+        }
+
+        function openScheduleModal() {
+            document.getElementById('schedule-modal').style.display = 'flex';
+            loadScheduleData();
+        }
+
+        function closeScheduleModal() {
+            document.getElementById('schedule-modal').style.display = 'none';
+        }
+
+        async function loadScheduleData() {
+            try {
+                const res = await fetch(`${window.location.origin}/api/schedule`);
+                if (!res.ok) return;
+                const data = await res.json();
+                applyFocusState(data.focus);
+
+                const evBox = document.getElementById('schedule-events-list');
+                evBox.innerHTML = '';
+                const events = Array.isArray(data.events) ? data.events : [];
+                if (events.length === 0) {
+                    evBox.innerHTML = '<div style="color:#666;font-size:0.8rem;">No upcoming events in the next 14 days.</div>';
+                } else {
+                    events.forEach(ev => {
+                        const row = document.createElement('div');
+                        row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;font-size:0.82rem;';
+                        const badge = ev.source === 'google' ? ' <span style="color:#4285f4;font-size:0.72rem;">[Google]</span>' : ev.source === 'ics' ? ' <span style="color:#888;font-size:0.72rem;">[ICS]</span>' : '';
+                        row.innerHTML = `<span><strong style="color:#00e5ff;">${escapeHtml(ev.date)} ${escapeHtml(ev.time)}</strong> — ${escapeHtml(ev.title)}${badge}</span>`;
+                        if (ev.id && (ev.source === 'local' || ev.source === 'google')) {
+                            const del = document.createElement('button');
+                            del.textContent = '🗑️';
+                            del.style.cssText = 'background:none;border:none;color:#ff4d79;cursor:pointer;';
+                            del.onclick = () => deleteCalendarFromModal(ev.id);
+                            row.appendChild(del);
+                        }
+                        evBox.appendChild(row);
+                    });
+                }
+
+                const todoBox = document.getElementById('schedule-todos-list');
+                todoBox.innerHTML = '';
+                const todos = Array.isArray(data.todos) ? data.todos : [];
+                if (todos.length === 0) {
+                    todoBox.innerHTML = '<div style="color:#666;font-size:0.8rem;">No todos yet.</div>';
+                } else {
+                    todos.forEach(t => {
+                        const row = document.createElement('div');
+                        row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;font-size:0.82rem;';
+                        const left = document.createElement('label');
+                        left.style.cssText = 'display:flex;align-items:center;gap:8px;cursor:pointer;flex:1;';
+                        const chk = document.createElement('input');
+                        chk.type = 'checkbox';
+                        chk.checked = t.status === 'completed';
+                        chk.onchange = () => toggleTodoFromModal(t.id);
+                        const txt = document.createElement('span');
+                        txt.textContent = t.content;
+                        if (t.status === 'completed') txt.style.cssText = 'text-decoration:line-through;color:#666;';
+                        left.appendChild(chk);
+                        left.appendChild(txt);
+                        const del = document.createElement('button');
+                        del.textContent = '🗑️';
+                        del.style.cssText = 'background:none;border:none;color:#ff4d79;cursor:pointer;';
+                        del.onclick = () => deleteTodoFromModal(t.id);
+                        row.appendChild(left);
+                        row.appendChild(del);
+                        todoBox.appendChild(row);
+                    });
+                }
+
+                const remBox = document.getElementById('schedule-reminders-list');
+                remBox.innerHTML = '';
+                const rems = Array.isArray(data.reminders) ? data.reminders : [];
+                if (rems.length === 0) {
+                    remBox.innerHTML = '<div style="color:#666;font-size:0.8rem;">No active reminders.</div>';
+                } else {
+                    rems.forEach(r => {
+                        const row = document.createElement('div');
+                        row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;font-size:0.82rem;';
+                        const when = r.dailyTime ? `Daily ${r.dailyTime}` : new Date(r.triggerAt).toLocaleString();
+                        row.innerHTML = `<span>${escapeHtml(r.message)} <span style="color:#888;">(${escapeHtml(when)})</span></span>`;
+                        const del = document.createElement('button');
+                        del.textContent = '🗑️';
+                        del.style.cssText = 'background:none;border:none;color:#ff4d79;cursor:pointer;';
+                        del.onclick = async () => {
+                            await fetch(`${window.location.origin}/api/reminders/${encodeURIComponent(r.id)}`, { method: 'DELETE' });
+                            loadScheduleData();
+                        };
+                        row.appendChild(del);
+                        remBox.appendChild(row);
+                    });
+                }
+            } catch {}
+        }
+
+        async function addCalendarFromModal() {
+            const title = document.getElementById('cal-title').value.trim();
+            const when = document.getElementById('cal-when').value.trim() || 'today';
+            if (!title) return;
+            await fetch(`${window.location.origin}/api/calendar`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title, when })
+            });
+            document.getElementById('cal-title').value = '';
+            loadScheduleData();
+        }
+
+        async function deleteCalendarFromModal(id) {
+            await fetch(`${window.location.origin}/api/calendar/${encodeURIComponent(id)}`, { method: 'DELETE' });
+            loadScheduleData();
+        }
+
+        async function addTodoFromModal() {
+            const content = document.getElementById('todo-content').value.trim();
+            if (!content) return;
+            await fetch(`${window.location.origin}/api/todos`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ content })
+            });
+            document.getElementById('todo-content').value = '';
+            loadScheduleData();
+        }
+
+        async function toggleTodoFromModal(id) {
+            await fetch(`${window.location.origin}/api/todos/${encodeURIComponent(id)}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({})
+            });
+            loadScheduleData();
+        }
+
+        async function deleteTodoFromModal(id) {
+            await fetch(`${window.location.origin}/api/todos/${encodeURIComponent(id)}`, { method: 'DELETE' });
+            loadScheduleData();
+        }
+
+        async function startFocusFromModal() {
+            const minutes = Number(document.getElementById('focus-mins').value) || 25;
+            const task = document.getElementById('focus-task').value.trim() || 'Deep work';
+            const res = await fetch(`${window.location.origin}/api/focus/start`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ minutes, task })
+            });
+            if (res.ok) {
+                const data = await res.json();
+                applyFocusState(data.focus);
+            }
+        }
+
+        async function stopFocusFromModal() {
+            const res = await fetch(`${window.location.origin}/api/focus/stop`, { method: 'POST' });
+            if (res.ok) {
+                const data = await res.json();
+                applyFocusState(data.focus);
+            }
+        }
+
+        // --- Clipboard History Modal ---
+        function openClipboardModal() {
+            document.getElementById('clipboard-modal').style.display = 'flex';
+            loadClipboardData();
+        }
+
+        function closeClipboardModal() {
+            document.getElementById('clipboard-modal').style.display = 'none';
+        }
+
+        async function loadClipboardData() {
+            try {
+                const q = document.getElementById('clipboard-search')?.value.trim() || '';
+                const res = await fetch(`${window.location.origin}/api/clipboard${q ? `?q=${encodeURIComponent(q)}` : ''}`);
+                if (!res.ok) return;
+                const data = await res.json();
+                const box = document.getElementById('clipboard-items-list');
+                box.innerHTML = '';
+                const items = Array.isArray(data.items) ? data.items : [];
+                if (items.length === 0) {
+                    box.innerHTML = '<div style="color:#666;text-align:center;padding:20px;">No matching clipboard items yet.</div>';
+                    return;
+                }
+                items.forEach((item, idx) => {
+                    const card = document.createElement('div');
+                    card.style.cssText = 'padding:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.1);border-radius:8px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;';
+                    const textDiv = document.createElement('div');
+                    textDiv.style.cssText = 'flex:1;font-size:0.82rem;color:#eee;white-space:pre-wrap;word-break:break-word;max-height:90px;overflow:hidden;';
+                    textDiv.textContent = item.text;
+                    const acts = document.createElement('div');
+                    acts.style.cssText = 'display:flex;flex-direction:column;gap:4px;flex-shrink:0;';
+
+                    const copyBtn = document.createElement('button');
+                    copyBtn.className = 'jarvis-card-btn';
+                    copyBtn.textContent = '📋 Copy';
+                    copyBtn.onclick = () => restoreClipboardFromModal(item.text);
+
+                    const askBtn = document.createElement('button');
+                    askBtn.className = 'jarvis-card-btn';
+                    askBtn.textContent = '🤖 Explain';
+                    askBtn.onclick = () => askJarvisClipboardItem(item.text);
+
+                    acts.appendChild(copyBtn);
+                    acts.appendChild(askBtn);
+                    card.appendChild(textDiv);
+                    card.appendChild(acts);
+                    box.appendChild(card);
+                });
+            } catch {}
+        }
+
+        async function restoreClipboardFromModal(clipText) {
+            const res = await fetch(`${window.location.origin}/api/clipboard/restore`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text: clipText })
+            });
+            const data = await res.json();
+            if (data.text) appendMessage('System', data.text);
+        }
+
+        function askJarvisClipboardItem(text) {
+            closeClipboardModal();
+            const msg = `Explain or help with this copied snippet:\n\n${text.slice(0, 2500)}`;
+            appendMessage('User', `Explain copied snippet (${text.slice(0, 45).replace(/\s+/g, ' ')}...)`);
+            sendToJarvis(msg);
+        }
+
+        async function clearClipboardFromModal() {
+            await fetch(`${window.location.origin}/api/clipboard`, { method: 'DELETE' });
+            loadClipboardData();
+        }
+
+        async function killProcessFromCard(pid, name, btn) {
+            const answer = await showTextPrompt(`Terminate "${name}" (PID ${pid})? Type YES to confirm:`, '');
+            if (!answer || !/^yes$/i.test(answer.trim())) return;
+            if (btn) btn.disabled = true;
+            try {
+                const res = await fetch(`${window.location.origin}/api/process/kill`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ target: String(pid), confirm: true })
+                });
+                const data = await res.json();
+                appendMessage('JARVIS', data.text || 'Process terminated.');
+            } catch (e) {
+                appendMessage('System', `Failed to terminate process: ${e.message}`);
+            }
+        }
+
+        async function viewGitDiffFromCard() {
+            try {
+                const res = await fetch(`${window.location.origin}/api/git/diff`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({})
+                });
+                const data = await res.json();
+                appendMessage('JARVIS', data.diff || 'No diff.');
+            } catch {}
+        }
+
+        // --- Knowledge Base (Local RAG) Modal ---
+        function openKbModal() {
+            document.getElementById('kb-modal').style.display = 'flex';
+            loadKbFolders();
+        }
+
+        function closeKbModal() {
+            document.getElementById('kb-modal').style.display = 'none';
+        }
+
+        async function loadKbFolders() {
+            try {
+                const res = await fetch(`${window.location.origin}/api/knowledge`);
+                const data = await res.json();
+                const box = document.getElementById('kb-folders-list');
+                box.innerHTML = '';
+                (data.folders || []).forEach(f => {
+                    const chip = document.createElement('span');
+                    chip.style.cssText = 'padding:3px 8px;background:rgba(0,229,255,0.1);border:1px solid rgba(0,229,255,0.35);border-radius:12px;font-size:0.75rem;color:#bff;display:inline-flex;align-items:center;gap:6px;';
+                    chip.innerHTML = `${escapeHtml(f)}`;
+                    const rm = document.createElement('button');
+                    rm.textContent = '✕';
+                    rm.style.cssText = 'background:none;border:none;color:#ff4d79;cursor:pointer;font-size:0.75rem;padding:0;';
+                    rm.onclick = () => removeKbFolderFromModal(f);
+                    chip.appendChild(rm);
+                    box.appendChild(chip);
+                });
+            } catch {}
+        }
+
+        async function addKbFolderFromModal() {
+            const inp = document.getElementById('kb-folder-input');
+            const folder = inp.value.trim();
+            if (!folder) return;
+            await fetch(`${window.location.origin}/api/knowledge/folder`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ folder })
+            });
+            inp.value = '';
+            loadKbFolders();
+        }
+
+        async function removeKbFolderFromModal(folder) {
+            await fetch(`${window.location.origin}/api/knowledge/folder`, {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ folder })
+            });
+            loadKbFolders();
+        }
+
+        async function reindexKbFromModal() {
+            const box = document.getElementById('kb-results-list');
+            box.innerHTML = '<div style="color:#00ffcc;padding:12px;">Indexing local documents...</div>';
+            const res = await fetch(`${window.location.origin}/api/knowledge/index`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ force: true })
+            });
+            const data = await res.json();
+            box.innerHTML = `<div style="color:#00ffcc;padding:12px;">${escapeHtml(data.text || 'Indexed.')}</div>`;
+        }
+
+        async function searchKbFromModal(e) {
+            e.preventDefault();
+            const q = document.getElementById('kb-search-input').value.trim();
+            if (!q) return false;
+            const box = document.getElementById('kb-results-list');
+            box.innerHTML = '<div style="color:#8bbdcc;padding:10px;">Searching...</div>';
+            const res = await fetch(`${window.location.origin}/api/knowledge/search?q=${encodeURIComponent(q)}`);
+            const data = await res.json();
+            box.innerHTML = '';
+            const matches = Array.isArray(data.matches) ? data.matches : [];
+            if (matches.length === 0) {
+                box.innerHTML = `<div style="color:#888;padding:12px;">${escapeHtml(data.text || 'No matches.')}</div>`;
+                return false;
+            }
+            matches.forEach(m => {
+                const card = document.createElement('div');
+                card.style.cssText = 'padding:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.1);border-radius:8px;';
+                card.innerHTML = `<div style="font-weight:bold;color:#00e5ff;font-size:0.84rem;">${escapeHtml(m.fileName)} <span style="color:#888;font-weight:normal;">(score ${m.score})</span></div>
+                    <div style="font-size:0.72rem;color:#7aa;margin-bottom:6px;">${escapeHtml(m.filePath)}</div>
+                    <div style="font-size:0.8rem;color:#ddd;white-space:pre-wrap;max-height:90px;overflow:hidden;">${escapeHtml(m.snippet)}</div>`;
+                const btn = document.createElement('button');
+                btn.className = 'jarvis-card-btn';
+                btn.style.marginTop = '6px';
+                btn.textContent = '🤖 Ask JARVIS about this';
+                btn.onclick = () => {
+                    closeKbModal();
+                    const msg = `Answer "${q}" using this excerpt from ${m.fileName}:\n\n${m.snippet}`;
+                    appendMessage('User', `Ask about ${m.fileName}: ${q}`);
+                    sendToJarvis(msg);
+                };
+                card.appendChild(btn);
+                box.appendChild(card);
+            });
+            return false;
+        }
+
+        // --- Event-Driven Routine Triggers Modal ---
+        function openTriggersModal() {
+            document.getElementById('triggers-modal').style.display = 'flex';
+            updateTriggerFormFields();
+            loadTriggersData();
+        }
+
+        function closeTriggersModal() {
+            document.getElementById('triggers-modal').style.display = 'none';
+        }
+
+        function updateTriggerFormFields() {
+            const type = document.getElementById('trg-type')?.value;
+            const param = document.getElementById('trg-param');
+            if (!param) return;
+            if (type === 'schedule') param.placeholder = '09:00';
+            else if (type === 'battery_below') param.placeholder = '15 (%)';
+            else if (type === 'ram_above') param.placeholder = '90 (%)';
+            else param.placeholder = 'code / spotify';
+        }
+
+        async function loadTriggersData() {
+            try {
+                const res = await fetch(`${window.location.origin}/api/triggers`);
+                const data = await res.json();
+                const sel = document.getElementById('trg-routine');
+                if (sel && Array.isArray(data.routines)) {
+                    sel.innerHTML = '';
+                    data.routines.forEach(r => {
+                        const opt = document.createElement('option');
+                        opt.value = r;
+                        opt.text = `Routine: ${r}`;
+                        sel.appendChild(opt);
+                    });
+                }
+                const list = document.getElementById('triggers-list');
+                list.innerHTML = '';
+                const triggers = Array.isArray(data.triggers) ? data.triggers : [];
+                if (triggers.length === 0) {
+                    list.innerHTML = '<div style="color:#666;text-align:center;padding:16px;">No triggers configured yet.</div>';
+                    return;
+                }
+                triggers.forEach(t => {
+                    const row = document.createElement('div');
+                    row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;font-size:0.82rem;';
+                    const detail = t.time || (t.threshold !== undefined ? `${t.threshold}%` : t.appProcess || '');
+                    row.innerHTML = `<span><strong style="color:#00ffcc;">${escapeHtml(t.name)}</strong> (${escapeHtml(t.type)} ${escapeHtml(detail)}) ➔ <em>${escapeHtml(t.routineName)}</em></span>`;
+                    const del = document.createElement('button');
+                    del.textContent = '🗑️';
+                    del.style.cssText = 'background:none;border:none;color:#ff4d79;cursor:pointer;';
+                    del.onclick = () => deleteTriggerFromModal(t.id);
+                    row.appendChild(del);
+                    list.appendChild(row);
+                });
+            } catch {}
+        }
+
+        async function addTriggerFromModal() {
+            const name = document.getElementById('trg-name').value.trim();
+            const type = document.getElementById('trg-type').value;
+            const routineName = document.getElementById('trg-routine').value || 'morning_start';
+            const rawParam = document.getElementById('trg-param').value.trim();
+            const body = { name: name || `${type}_${routineName}`, type, routineName };
+            if (type === 'schedule') body.time = rawParam || '09:00';
+            else if (type === 'battery_below' || type === 'ram_above') body.threshold = Number(rawParam) || (type === 'battery_below' ? 15 : 90);
+            else body.appProcess = rawParam || 'code';
+
+            await fetch(`${window.location.origin}/api/triggers`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            document.getElementById('trg-name').value = '';
+            loadTriggersData();
+        }
+
+        async function deleteTriggerFromModal(id) {
+            await fetch(`${window.location.origin}/api/triggers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+            loadTriggersData();
         }
     </script>
 </body>

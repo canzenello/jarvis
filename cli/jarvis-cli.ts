@@ -5827,6 +5827,89 @@ ${systemInfo}
 ${sessionInfo}`;
 }
 
+// The chat/completions URL points at a specific route; model listing and JIT-load
+// live on the LM Studio server root, so strip the path back down to origin.
+function getLmStudioBaseUrl(config: IConfig): string {
+    try {
+        const url = new URL(config.llm_endpoint);
+        return `${url.protocol}//${url.host}`;
+    } catch {
+        return 'http://localhost:1234';
+    }
+}
+
+async function executeListModels(_args: any): Promise<string> {
+    const config = loadConfig();
+    const baseUrl = getLmStudioBaseUrl(config);
+
+    try {
+        const response = await fetch(`${baseUrl}/v1/models`);
+        if (!response.ok) {
+            return `❌ Could not reach the LLM server at ${baseUrl} (${response.status} ${response.statusText}).`;
+        }
+        const data = await response.json() as any;
+        const models: string[] = (data.data || []).map((m: any) => m.id);
+        if (models.length === 0) {
+            return `⚠️ The server at ${baseUrl} isn't reporting any models. Is one loaded/downloaded in LM Studio?`;
+        }
+
+        const lines = models.map(id => `  ${id === config.model ? '👉' : '  '} ${id}`);
+        return `🧩 **Available Models** (${baseUrl}):\n\n${lines.join('\n')}\n\nCurrently configured: **${config.model}**\nSay "switch model to <name>" to change - everything else about me stays the same.`;
+    } catch (error: any) {
+        return `❌ Could not list models: ${error.message}. Is LM Studio's local server running?`;
+    }
+}
+
+async function executeSwitchModel(args: any): Promise<string> {
+    const model = (args?.model || '').trim();
+    if (!model) {
+        return `❌ Tell me which model to switch to, e.g. "switch model to qwen3-coder-30b". Say "list models" to see what's available.`;
+    }
+
+    const config = loadConfig();
+    const baseUrl = getLmStudioBaseUrl(config);
+
+    // Resolve against the server's actual model list when we can reach it, so a
+    // partial/misremembered name still lands on the right id instead of silently failing to load.
+    let resolvedId = model;
+    try {
+        const listResponse = await fetch(`${baseUrl}/v1/models`);
+        if (listResponse.ok) {
+            const data = await listResponse.json() as any;
+            const availableIds: string[] = (data.data || []).map((m: any) => m.id);
+            if (availableIds.length > 0) {
+                const exact = availableIds.find(id => id.toLowerCase() === model.toLowerCase());
+                const partial = availableIds.find(id => id.toLowerCase().includes(model.toLowerCase()));
+                if (!exact && !partial) {
+                    return `❌ No model matching "${model}" found. Available models:\n${availableIds.map(id => `  • ${id}`).join('\n')}`;
+                }
+                resolvedId = exact || partial || model;
+            }
+        }
+    } catch {
+        // Server may be unreachable for listing but still handle the load call below - fall through.
+    }
+
+    try {
+        const loadResponse = await fetch(`${baseUrl}/api/v1/models/load`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: resolvedId })
+        });
+        if (!loadResponse.ok) {
+            const errBody = await loadResponse.text();
+            return `⚠️ LM Studio rejected loading "${resolvedId}" (${loadResponse.status}): ${errBody}\n\nConfig unchanged - still using "${config.model}".`;
+        }
+    } catch (error: any) {
+        return `⚠️ Could not ask LM Studio to load "${resolvedId}": ${error.message}\n\nConfig unchanged - still using "${config.model}".`;
+    }
+
+    config.model = resolvedId;
+    saveConfig(config);
+
+    return `✅ Switched to **${resolvedId}**. All tools, memory, and commands keep working exactly the same - only the underlying model changed.`;
+}
+
 async function executeAccessMemory(args: any): Promise<string> {
     const { type } = args;
     
@@ -13865,6 +13948,28 @@ function getToolDefinitions() {
         {
             type: "function",
             function: {
+                name: "list_models",
+                description: "List the models currently available on the local LLM server (LM Studio), and show which one is active",
+                parameters: { type: "object", properties: {} }
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "switch_model",
+                description: "Switch the active local LLM to a different model (e.g. to try qwen3-coder-30b instead of the current one). Loads it on the LM Studio server and updates config so all existing tools keep working unchanged.",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        model: { type: "string", description: "Model id/name to switch to, e.g. 'qwen/qwen3-coder-30b' (partial names are matched against the server's model list)" }
+                    },
+                    required: ["model"]
+                }
+            }
+        },
+        {
+            type: "function",
+            function: {
                 name: "system_monitoring",
                 description: "Show running processes, memory usage, CPU, disk, or network status",
                 parameters: {
@@ -15074,6 +15179,16 @@ const DETECTION_PATTERNS = {
             pattern: /debug\s+(on|off)|turn\s+(on|off)\s+debug|toggle\s+debug/i,
             tool: 'toggle_debug',
             confidence: 0.99
+        },
+        switch_model: {
+            pattern: /(?:\b(?:switch|change|use|load)\s+(?:to\s+)?(?:the\s+)?model\s+(?:to\s+)?(?<m1>[a-zA-Z0-9_\-./]+))|(?:\bswitch\s+to\s+(?<m2>[a-zA-Z0-9_\-./]+)\s+model\b)/i,
+            tool: 'switch_model',
+            confidence: 0.97
+        },
+        list_models: {
+            pattern: /\b(?:list|show)\s+models\b|\b(?:which|what)\s+models\b|\bavailable\s+models\b|\bmodels\s+(?:available|list)\b/i,
+            tool: 'list_models',
+            confidence: 0.97
         }
     },
     
@@ -15283,6 +15398,10 @@ function detectToolsWithConfidence(userInput: string): ToolMatch[] {
                     args = { action: 'update', mode: targetMode, newPrompt: "LLM_WILL_PROVIDE" };
                 } else if (key === 'modify_own_code') {
                     args = { target: 'add_feature', action: 'add', featureName: userInput };
+                } else if (key === 'switch_model') {
+                    const match = userInput.match(config.pattern);
+                    const model = match?.groups?.m1 || match?.groups?.m2 || '';
+                    args = { model };
                 }
 
                 if (config.tool) {
@@ -16616,6 +16735,10 @@ async function executeDetectedTool(toolName: string, args: any): Promise<string>
             return await executeSystemMonitoring(args);
         case 'get_system_info':
             return await executeGetSystemInfo(args);
+        case 'list_models':
+            return await executeListModels(args);
+        case 'switch_model':
+            return await executeSwitchModel(args);
         case 'system_control':
             return await executeEnhancedPowershell(args);
         case 'task_automation':

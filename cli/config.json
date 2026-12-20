@@ -5,12 +5,21 @@
     "debug": false,
     "stream": true,
     "spotify_client_id": "bf5e1f48b8024c72a73f10c4cf71d9f3",
-    "spotify_client_secret": "bfccf89155e842e6a92ea7da5626c282",
     "email": {
         "host": "imap.gmail.com",
         "port": 993,
         "secure": true,
-        "user": "canzenello@gmail.com",
-        "password": "krty pban bdqy hzhv"
-    }
+        "user": "canzenello@gmail.com"
+    },
+    "wake_word": "jarvis",
+    "speech_length_scale": 0.9,
+    "piper_voice": "jarvis-high.onnx",
+    "whisper_model": "ggml-tiny.en.bin",
+    "reasoning_effort": "medium",
+    "proactive_alerts": true,
+    "persist_clipboard": true,
+    "voice_barge_in": false,
+    "rss_feeds": [],
+    "google_client_id": "863641894242-ojj21lbjiairqdklpm3v1o5ivujv8nod.apps.googleusercontent.com",
+    "google_calendar_id": "primary"
 }

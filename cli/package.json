@@ -16,7 +16,7 @@
     "tray": "electron electron/main.js",
     "dev": "ts-node jarvis-cli.ts",
     "lint": "eslint *.ts --ext ts",
-    "test": "echo \"Tests not implemented yet\" && exit 0",
+    "test": "node test.js",
     "install-global": "npm install -g .",
     "link": "npm link"
   },
@@ -33,6 +33,7 @@
   "dependencies": {
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
+    "@types/nodemailer": "^8.0.2",
     "axios": "^1.6.7",
     "chalk": "^4.1.2",
     "cheerio": "^1.0.0-rc.12",
@@ -40,7 +41,11 @@
     "express": "^5.2.1",
     "glob": "^10.3.10",
     "imapflow": "^1.2.18",
+    "mammoth": "^1.13.1",
     "node-fetch": "^2.7.0",
+    "nodemailer": "^10.6.8",
+    "pdf-parse": "^1.1.1",
+    "playwright-core": "^1.66.1",
     "screenshot-desktop": "^1.15.1"
   },
   "devDependencies": {

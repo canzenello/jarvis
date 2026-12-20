@@ -32,11 +32,22 @@ piper/
 *.tmp
 *.temp
 *jarvis_chat_history.json
+*/.electron-session/
+.electron-session/
 
 # Secrets & Local User Auth
 .env
 .env.*
 *spotify_user_auth.json
+*jarvis_google_auth.json
+*config.secrets.json
+*jarvis_clipboard_history.json
+*jarvis_chats.json
+*jarvis_focus_stats.json
+*jarvis_kb_index.json
+*jarvis_kb_folders.json
+*jarvis_triggers.json
+*jarvis_audit_log.json
 
 # Editor & History
 .history/
