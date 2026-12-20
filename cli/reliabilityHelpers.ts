@@ -184,3 +184,37 @@ export function isLikelyActionRequest(userInput: string, activeGroupsCount: numb
     if (activeGroupsCount > 0) return true;
     return ACTION_INTENT_PATTERN.test(userInput);
 }
+
+const EXCLUDED_APP_FOLLOWUP_KEYS = new Set([
+    'chrome', 'firefox', 'edge', 'browser', 'spotify', 'cmd', 'powershell', 'cal'
+]);
+
+/**
+ * Extracts a target desktop app name mentioned in an instruction or a clarifying
+ * assistant prompt (e.g. "can you navigate stremio for me" or "what would you
+ * like me to open in Stremio?") so short follow-ups like "home alone" route to
+ * UI automation inside that app instead of falling back to web_search.
+ */
+export function detectTargetDesktopApp(text: string, knownAppKeys: string[]): string | null {
+    const lower = String(text || '').toLowerCase();
+    if (!lower.trim()) return null;
+
+    const candidates = Array.from(new Set(
+        knownAppKeys
+            .map(k => k.toLowerCase().trim())
+            .filter(k => k.length >= 3 && !EXCLUDED_APP_FOLLOWUP_KEYS.has(k))
+    )).sort((a, b) => b.length - a.length);
+
+    for (const app of candidates) {
+        const escaped = app.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (new RegExp(`\\b${escaped}\\b`, 'i').test(lower)) {
+            return app === 'streamio' ? 'stremio' : app;
+        }
+    }
+
+    const navMatch = lower.match(/\b(?:navigate|control|inside|open\s+(?:in|something\s+in))\s+([a-z0-9_-]{3,24})\b/i);
+    if (navMatch && navMatch[1] && !/^(?:the|this|that|for|my|me|web|page|site|browser|tab|link)$/i.test(navMatch[1])) {
+        return navMatch[1].toLowerCase();
+    }
+    return null;
+}

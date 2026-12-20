@@ -673,7 +673,8 @@ test('reliabilityHelpers: ID-keyed confirmation queue & fallback recovery', () =
         isEmptyModelResponse,
         hasUsableAssistantText,
         stripPrivateThought,
-        isLikelyActionRequest
+        isLikelyActionRequest,
+        detectTargetDesktopApp
     } = require('./dist/reliabilityHelpers');
 
     const q = new PendingConfirmationQueue(5000, 10);
@@ -742,11 +743,15 @@ test('reliabilityHelpers: ID-keyed confirmation queue & fallback recovery', () =
     assert.strictEqual(isEmptyModelResponse({ content: '', tool_calls: [{ function: { name: 'spotify_play' } }] }), false);
     assert.strictEqual(isLikelyActionRequest('play some Tupac', 1), true);
     assert.strictEqual(isLikelyActionRequest('tell me a joke', 0), false);
+    assert.strictEqual(detectTargetDesktopApp('can you navigate stremio for me', ['stremio', 'chrome', 'spotify']), 'stremio');
+    assert.strictEqual(detectTargetDesktopApp('Yes, Sir — what would you like me to open in Stremio?', ['stremio', 'chrome']), 'stremio');
+    assert.strictEqual(detectTargetDesktopApp('play some Tupac on spotify', ['stremio', 'spotify']), null);
 });
 
 test('uiAutomation & spotifyController: pure helpers and controller init', () => {
     const {
         toSendKeysCombo,
+        escapeSendKeysText,
         normalizeTitleForMatch,
         scoreElementNameMatch,
         adjustForWindowMovement,
@@ -761,6 +766,7 @@ test('uiAutomation & spotifyController: pure helpers and controller init', () =>
 
     assert.strictEqual(toSendKeysCombo('ctrl+shift+tab'), '^+{TAB}');
     assert.strictEqual(toSendKeysCombo('win+d'), '');
+    assert.strictEqual(escapeSendKeysText('Home Alone (1990) + 50%'), 'Home Alone {(}1990{)} {+} 50{%}');
     assert.strictEqual(normalizeTitleForMatch('Blog \u2010 Mozilla   Firefox'), 'Blog - Mozilla Firefox');
     assert.ok(scoreElementNameMatch('Search', 'search bar') > scoreElementNameMatch('Address and search bar', 'search bar'));
 
@@ -773,7 +779,15 @@ test('uiAutomation & spotifyController: pure helpers and controller init', () =>
     assert.strictEqual(findWindowContainingPoint(900, 100, windows)?.title, 'Right App');
     assert.deepStrictEqual(
         adjustForWindowMovement({ x: 150, y: 250, windowTitle: 'Right App', windowX: 600, windowY: 0 }, windows),
-        { x: 350, y: 250 }
+        { x: 350, y: 250, resized: true }
+    );
+    assert.deepStrictEqual(
+        adjustForWindowMovement({ x: 150, y: 250, windowTitle: 'Right App', windowX: 780, windowY: 10, windowW: 600, windowH: 800 }, windows),
+        { x: 170, y: 240, resized: false }
+    );
+    assert.deepStrictEqual(
+        adjustForWindowMovement({ x: 300, y: 400, windowTitle: 'Right App', windowX: 0, windowY: 0, windowW: 300, windowH: 400 }, windows),
+        { x: 1400, y: 800, resized: true }
     );
 
     const uiCtrl = createUiAutomationController({

@@ -210,13 +210,15 @@ import {
     hasUsableAssistantText,
     isRunawayReasoning,
     resolveSynthesisFallbackText,
-    isLikelyActionRequest
+    isLikelyActionRequest,
+    detectTargetDesktopApp
 } from './reliabilityHelpers';
 import {
     APP_PROCESS_NAMES,
     IOpenWindow,
     IOcrLine,
     toSendKeysCombo,
+    escapeSendKeysText,
     adjustForWindowMovement,
     findWindowContainingPoint,
     createUiAutomationController
@@ -898,7 +900,7 @@ const GROUP_KEYWORDS: Record<string, RegExp> = {
     spotify: /\b(play|playrandom|pause|resume|skip|next song|previous song|spotify|song|songs|music|playlist|playlists|artist|album|lofi|track|tracks|listen|liked songs|suggested|suggestions|favorites|random|shuffle|volume|louder|quieter|mute|unmute)\b/i,
     web: /\b(page|article|post|document|summar|website|this site|read (?:this|the)|url|link|open (?:result|link|that|this)|open \d|gmail|hotmail|outlook|rss|news|headlines)\b/i,
     memory: /\b(remember|save (?:this|that)|note that|memorize|recall|do you remember|what do you know|memory|forget|rule|guideline|from now on|always|never|skill|macro|routine|workflow|persona|mode)\b/i,
-    ui_automation: /\b(click|press|tap|select|choose|window|windows|taskbar|scroll|type|hotkey|ctrl|alt|shift|switch to|bring back|focus on|address bar|tab|button|screen|screenshot|see my|look at|watching|record(?:ing|ed)?|watch(?:ed|ing)? me)\b/i,
+    ui_automation: /\b(click|press|tap|select|choose|window|windows|taskbar|scroll|type|hotkey|ctrl|alt|shift|switch to|bring back|focus on|address bar|tab|button|screen|screenshot|see my|look at|watching|record(?:ing|ed)?|watch(?:ed|ing)? me|navigate|navigating|stremio|streamio)\b/i,
     dev: /\b(file|files|code|run|execute|npm|git|diff|branch|commit|pytest|command|build|test|edit|replace|fix|grep|codebase|directory|folder|view|write|create)\b/i,
     models: /\b(model|models|lm studio|switch model|list models|llm|persona)\b/i,
     productivity: /\b(remind|reminder|reminders|timer|alarm|schedule|scheduled|clipboard|copied|copy|paste|calend[ae]r|calandar|meeting|meetings|event|events|appointment|appointments|agenda|week|upcoming|briefing|morning briefing|today|todo|todos|task|tasks|focus|pomodoro|break|notes|knowledge base|docs|trigger|automation|rss|news|headlines)\b/i,
@@ -924,6 +926,8 @@ const FUZZY_GROUP_TOKENS: Array<{ group: string; word: string }> = [
     { group: 'memory', word: 'forget' },
     { group: 'memory', word: 'persona' },
     { group: 'models', word: 'model' },
+    { group: 'ui_automation', word: 'navigate' },
+    { group: 'ui_automation', word: 'stremio' },
     { group: 'productivity', word: 'calendar' },
     { group: 'productivity', word: 'schedule' },
     { group: 'productivity', word: 'reminder' },
@@ -3601,9 +3605,10 @@ async function buildSystemPromptWithMemory(
     if (includeAll || groups.has('ui_automation')) {
         base += `\n- 🖥️ DESKTOP UI:
   * For ANY "click X" request, call 'click_element' FIRST (one call handles window lookup, UI Automation, and OCR text fallback). Only fall back to 'inspect_ui_elements'/'ui_click'/'capture_screen' if it explicitly reports no match.
+  * After 'capture_screen', use the exact coordinates from CLICKABLE OCR TEXT TARGETS (or pass the visible label to 'click_element') — NEVER guess blind pixel coordinates.
   * For "scroll down/up", call 'scroll' (pass x/y inside nested panels), then 'capture_screen' to confirm.
   * For switching/restoring already-open windows, call 'focus_window'; call 'focus_window' BEFORE 'send_hotkey'.
-  * For multi-step click-type-decide chains, always click the search field again before 'ui_type', then call 'capture_screen' before deciding the next step.`;
+  * For multi-step click-type-decide chains, always click the search field before 'ui_type', then call 'capture_screen' before deciding the next step.`;
     }
     if (includeAll || groups.has('email') || groups.has('browser')) {
         base += `\n- 📧 EMAIL & BROWSER:
@@ -3637,11 +3642,16 @@ async function buildSystemPromptWithMemory(
         base += `\n\n### 🔗 LINKS FROM LAST READ WEBPAGE (${lastPageLinks.sourceUrl}):\n${linkList}`;
     }
 
-    // Expires after a few minutes so an app opened long ago doesn't keep hijacking
-    // unrelated later searches — this is meant for the very next message or two.
-    if (lastFocusedApp && (Date.now() - lastFocusedApp.timestamp < 5 * 60 * 1000) &&
-        openWindows.some((w) => !w.minimized && w.title.toLowerCase().includes(lastFocusedApp!.name.toLowerCase()))) {
-        base += `\n\n### 📱 RECENTLY OPENED APP: "${lastFocusedApp.name}"\nSee the web-search rule above — a bare "search for X" belongs inside this app unless the user names somewhere else.`;
+    if (lastFocusedApp && (Date.now() - lastFocusedApp.timestamp < 5 * 60 * 1000)) {
+        const targetLower = lastFocusedApp.name.toLowerCase();
+        const isOpenNow = openWindows.some((w) => !w.minimized && (
+            w.title.toLowerCase().includes(targetLower) || w.process.toLowerCase().includes(targetLower)
+        ));
+        if (isOpenNow) {
+            base += `\n\n### 📱 ACTIVE TARGET APP: "${lastFocusedApp.name}" (currently open)\nThe user wants to act INSIDE "${lastFocusedApp.name}". Do NOT call 'web_search'. Use 'ui_click' (matching any element listed under KNOWN UI ELEMENTS below, like a search bar), 'click_element', 'ui_type', 'scroll', 'focus_window', and 'capture_screen' to navigate directly inside the app.`;
+        } else {
+            base += `\n\n### 📱 ACTIVE TARGET APP: "${lastFocusedApp.name}" (not open yet)\nThe user wants to act INSIDE "${lastFocusedApp.name}". Do NOT call 'web_search'. Call 'manage_applications(action="launch", app="${lastFocusedApp.name}")' FIRST, then use 'ui_click' (or 'click_element'), 'ui_type', and 'capture_screen' to navigate inside the app.`;
+        }
     }
 
     // Only surface elements for an app that's ACTUALLY open right now (or ones with
@@ -4062,10 +4072,10 @@ async function executeSingleToolCall(
         turnScreenshotPath = ocr.screenshotPath;
         if (ocr.text) {
             const clickableLines = ocr.lines
-                .slice(0, 35)
+                .slice(0, 80)
                 .map((l, i) => `[${i + 1}] "${l.text}" at (${Math.round(l.x + l.width / 2)}, ${Math.round(l.y + l.height / 2)})`)
                 .join('\n');
-            result = `SCREEN CONTENT (Visible on user's display):\n\n${ocr.text.substring(0, 3000)}` +
+            result = `SCREEN CONTENT (Visible on user's display):\n\n${ocr.text.substring(0, 3500)}` +
                 (clickableLines ? `\n\nCLICKABLE OCR TEXT TARGETS:\n${clickableLines}` : '');
         } else {
             result = `Screenshot captured. Saved to: ${ocr.screenshotPath}. URL: ${ocr.screenshotUrl}`;
@@ -4141,33 +4151,36 @@ async function executeSingleToolCall(
             && isDissatisfactionQuery(userInput);
 
         const useKnown = known && !isCorrectingThisElement;
-        // Re-anchor to the window's CURRENT position if it's moved since this was
-        // learned — otherwise a remembered click goes stale the instant someone
-        // drags the window (see adjustForWindowMovement).
         const windows = await getOpenWindows();
         const adjusted = useKnown ? adjustForWindowMovement(known!, windows) : null;
+
+        // If the window was resized/maximized since this position was learned, verify via
+        // live WinRT OCR first so centered/responsive controls (e.g. Stremio search bar)
+        // don't miss due to layout reflow.
+        if (useKnown && adjusted?.resized && elementName) {
+            const hintWinTitle = windowTitleArg || known!.windowTitle;
+            const targetWin = hintWinTitle
+                ? windows.find(w => !w.minimized && (w.title.toLowerCase().includes(hintWinTitle.toLowerCase()) || hintWinTitle.toLowerCase().includes(w.title.toLowerCase()))) || null
+                : null;
+            const ocrHit = await tryClickViaOcr(elementName, targetWin, windows, elementName, true);
+            if (ocrHit) {
+                result = ocrHit;
+                return { result, screenshotUrl: turnScreenshotUrl, screenshotPath: turnScreenshotPath, weatherCard, cards };
+            }
+        }
+
         const clickX = adjusted ? adjusted.x : toolArgs.x;
         const clickY = adjusted ? adjusted.y : toolArgs.y;
         const wasReanchored = Boolean(adjusted && (adjusted.x !== known!.x || adjusted.y !== known!.y));
-        // A real UI label is a few words at most — anything longer is an echoed
-        // sentence, not a name, and must never be persisted (see the matching guard
-        // above for why saving it would be actively harmful, not just noise).
-        if (elementName && elementName.length <= 60 && !useKnown && typeof toolArgs.x === 'number' && typeof toolArgs.y === 'number') {
+        const isTransientContentLabel = /\b(?:result|results|stream|streams|torrent|thumbnail|poster|card)\b/i.test(elementName);
+        if (elementName && elementName.length <= 60 && !isTransientContentLabel && !useKnown && typeof toolArgs.x === 'number' && typeof toolArgs.y === 'number') {
             const anchorWindow = windowTitleArg
                 ? windows.find(w => !w.minimized && (w.title.toLowerCase().includes(windowTitleArg.toLowerCase()) || windowTitleArg.toLowerCase().includes(w.title.toLowerCase())))
                 : findWindowContainingPoint(toolArgs.x, toolArgs.y, windows);
-            // If a windowTitle hint was given but matched no real open window, the hint
-            // itself is unverified (often a generic guess like "firefox" rather than an
-            // actual title) - saving it anyway lets it substring-match EVERY window of
-            // that app forever (any real Firefox title contains "firefox"). That's
-            // exactly how a stale "address bar" position got saved with windowTitle
-            // "firefox" and was later replayed against a totally different Firefox
-            // window/tab, landing on whatever happened to be there instead (observed:
-            // a GitHub tab). Skip persisting rather than save a scope we can't verify.
             if (windowTitleArg && !anchorWindow) {
                 console.log(chalk.yellow(`[UI Click]: Not persisting "${elementName}" — windowTitle hint "${windowTitleArg}" didn't match any open window.`));
             } else {
-                saveUIElement(elementName, toolArgs.x, toolArgs.y, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined);
+                saveUIElement(elementName, toolArgs.x, toolArgs.y, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined, anchorWindow?.w ?? undefined, anchorWindow?.h ?? undefined);
                 if (isCorrectingThisElement) {
                     console.log(chalk.yellow(`[UI Click]: Overwriting stale remembered position for "${elementName}" (was ${known!.x},${known!.y}) with correction (${toolArgs.x},${toolArgs.y})`));
                 } else if (isWindowMismatch) {
@@ -4194,7 +4207,8 @@ async function executeSingleToolCall(
     } else if (toolName === 'click_element') {
         result = await executeClickElement(toolArgs, userInput);
     } else if (toolName === 'ui_type') {
-        const clearAndType = `^a{DEL}${toolArgs.text.replace(/'/g, "''")}{ENTER}`;
+        const escapedText = escapeSendKeysText(String(toolArgs.text || ''));
+        const clearAndType = `^a{DEL}${escapedText.replace(/'/g, "''")}{ENTER}`;
         await execPromise(`powershell -Command "$obj = New-Object -ComObject WScript.Shell; $obj.SendKeys('${clearAndType}')"`);
         result = `Typed: ${toolArgs.text}`;
     } else if (toolName === 'focus_window') {
@@ -4599,7 +4613,7 @@ async function handleToolCalls(
         const toolName = tc.function.name;
         const toolArgs = parseToolArgsSafe(tc.function.arguments);
         const toolSig = `${toolName}:${JSON.stringify(toolArgs).toLowerCase().trim()}`;
-        if (priorToolSignatures.has(toolSig) && (isRecoveryTurn || ['web_search', 'read_web_page'].includes(toolName))) {
+        if (priorToolSignatures.has(toolSig) && (isRecoveryTurn || ['web_search', 'read_web_page', 'ui_click', 'click_element'].includes(toolName))) {
             console.log(chalk.yellow(`[Tool - Step ${depth + 1}]: Skipping repeated ${toolName} call.`));
             const dupMsg = isRecoveryTurn
                 ? `Blocked repeating ${toolName}(${JSON.stringify(toolArgs)}) because the user just reported that attempt failed or did the wrong thing. Use diagnostic tools ('list_windows', 'capture_screen', 'run_command') or choose a different tool/argument.`
@@ -4655,8 +4669,16 @@ async function handleToolCalls(
         toolResultMessages.push({ role: 'tool', tool_call_id: tc.id, content: truncateToolOutput(out.result) });
     }
 
-    // Only instant-return if every tool in this batch is an instant-return tool (and not in recovery mode).
-    if (!isRecoveryTurn && executedOutputs.every(o => instantReturnTools.has(o.name))) {
+    const resolvedGroupsForBatch = activeGroups || computeActiveToolGroups(userInput);
+    const hasAppNavContext = resolvedGroupsForBatch.has('ui_automation');
+    // Only instant-return if every tool in this batch is an instant-return tool, not in recovery mode,
+    // and we aren't merely launching an app as Step 1 of an active UI navigation flow.
+    const canInstantReturn = !isRecoveryTurn && executedOutputs.every(o => {
+        if (!instantReturnTools.has(o.name)) return false;
+        if (o.name === 'manage_applications' && hasAppNavContext) return false;
+        return true;
+    });
+    if (canInstantReturn) {
         const combined = executedOutputs.map(o => o.result).join('\n\n');
         chatHistory.push({ role: 'user', content: userInput }, { role: 'assistant', content: combined });
         pruneChatHistory();
@@ -6319,9 +6341,24 @@ app.post('/api/chat', async (req, res) => {
         else if (isUIClickRetry) forcedToolNames = ["inspect_ui_elements"];
         else if (isFreshClickIntent(userInput)) forcedToolNames = ["click_element"];
 
+        const knownDesktopAppKeys = [...Object.keys(APP_PROCESS_NAMES), ...Object.keys(loadAppPaths())];
+        const explicitTargetApp = detectTargetDesktopApp(userInput, knownDesktopAppKeys);
+        if (explicitTargetApp) {
+            lastFocusedApp = { name: explicitTargetApp, timestamp: Date.now() };
+        } else if (!lastFocusedApp || Date.now() - lastFocusedApp.timestamp >= 5 * 60 * 1000) {
+            const recentText = chatHistory.slice(-2).map(m => typeof m.content === 'string' ? m.content : '').join(' ');
+            const inheritedApp = detectTargetDesktopApp(recentText, knownDesktopAppKeys);
+            if (inheritedApp) {
+                lastFocusedApp = { name: inheritedApp, timestamp: Date.now() };
+            }
+        }
+
         // Compute relevant tool groups; if no keyword matched and not forced, use LM Studio's
         // structured JSON router for a quick intent classification before loading tool schemas.
         let activeGroups = computeActiveToolGroups(userInput);
+        if (lastFocusedApp && (Date.now() - lastFocusedApp.timestamp < 5 * 60 * 1000) && activeGroups.size === 0) {
+            activeGroups.add('ui_automation');
+        }
         if (lastPageLinks && lastPageLinks.links.length > 0 && (Date.now() - lastPageLinks.timestamp < 5 * 60 * 1000)
             && /^(?:yes|yeah|sure|tell me|more|details|read|open|pull)\b/i.test(trimmedInput)) {
             activeGroups.add('web');

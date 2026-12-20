@@ -15,6 +15,8 @@ export interface IKnownUIElement {
     windowTitle?: string | undefined;
     windowX?: number | undefined;
     windowY?: number | undefined;
+    windowW?: number | undefined;
+    windowH?: number | undefined;
 }
 
 export interface IUIAutomationElement {
@@ -96,6 +98,10 @@ export function toSendKeysCombo(combo: string): string {
     return keyToken ? modifiers + keyToken : '';
 }
 
+export function escapeSendKeysText(text: string): string {
+    return String(text || '').replace(/([+^%~(){}])/g, '{$1}');
+}
+
 export function normalizeTitleForMatch(s: string): string {
     return s.replace(/[‐-―]/g, '-').replace(/\s+/g, ' ').trim();
 }
@@ -126,17 +132,40 @@ export function scoreElementNameMatch(elementName: string, description: string):
     return score;
 }
 
-export function adjustForWindowMovement(known: IKnownUIElement, windows: IOpenWindow[]): { x: number; y: number } {
+export function adjustForWindowMovement(
+    known: IKnownUIElement,
+    windows: IOpenWindow[]
+): { x: number; y: number; resized: boolean } {
     if (known.windowX === undefined || known.windowY === undefined || !known.windowTitle) {
-        return { x: known.x, y: known.y };
+        return { x: known.x, y: known.y, resized: false };
     }
     const title = known.windowTitle.toLowerCase();
     const current = windows.find(w => !w.minimized && w.x !== null &&
         (w.title.toLowerCase().includes(title) || title.includes(w.title.toLowerCase())));
     if (!current || current.x === null || current.y === null) {
-        return { x: known.x, y: known.y };
+        return { x: known.x, y: known.y, resized: false };
     }
-    return { x: known.x + (current.x - known.windowX), y: known.y + (current.y - known.windowY) };
+    if (known.windowW && known.windowH && current.w && current.h) {
+        const resized = Math.abs(current.w - known.windowW) > 40 || Math.abs(current.h - known.windowH) > 40;
+        if (resized) {
+            const relX = (known.x - known.windowX) / known.windowW;
+            const relY = (known.y - known.windowY) / known.windowH;
+            return {
+                x: Math.round(current.x + relX * current.w),
+                y: Math.round(current.y + relY * current.h),
+                resized: true
+            };
+        }
+        return { x: known.x + (current.x - known.windowX), y: known.y + (current.y - known.windowY), resized: false };
+    }
+    // Legacy entries without saved windowW/windowH that jumped between normal and maximized corners
+    // (e.g. (284, 240) -> (-9, -9)) almost certainly underwent a resize/maximize reflow.
+    const likelyResized = Math.abs(current.x - known.windowX) > 100 || Math.abs(current.y - known.windowY) > 100;
+    return {
+        x: known.x + (current.x - known.windowX),
+        y: known.y + (current.y - known.windowY),
+        resized: likelyResized
+    };
 }
 
 export function findWindowContainingPoint(x: number, y: number, windows: IOpenWindow[]): IOpenWindow | null {
@@ -189,10 +218,21 @@ export function createUiAutomationController(deps: IUiAutomationDeps) {
         app?: string | undefined,
         windowTitle?: string | undefined,
         windowX?: number | undefined,
-        windowY?: number | undefined
+        windowY?: number | undefined,
+        windowW?: number | undefined,
+        windowH?: number | undefined
     ): void {
         const elements = loadUIElements();
-        elements[name.toLowerCase()] = { x, y, app, windowTitle, windowX, windowY };
+        elements[name.toLowerCase()] = {
+            x,
+            y,
+            app,
+            windowTitle,
+            windowX,
+            windowY,
+            ...(windowW !== undefined ? { windowW } : {}),
+            ...(windowH !== undefined ? { windowH } : {})
+        };
         fs.writeFileSync(uiElementsFile, JSON.stringify(elements, null, 2));
     }
 
@@ -318,9 +358,11 @@ export function createUiAutomationController(deps: IUiAutomationDeps) {
         let extractedLines: IOcrLine[] = [];
 
         try {
-            const resolvedPath = path.resolve(screenshotPath).replace(/\\/g, '\\\\');
+            const resolvedPath = path.resolve(screenshotPath).replace(/'/g, "''");
             const psScript = `
 $ErrorActionPreference = 'Stop'
+$fs = $null
+$stream = $null
 try {
     Add-Type -AssemblyName System.Runtime.WindowsRuntime
     $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
@@ -332,15 +374,14 @@ try {
         $netTask.Result
     }
 
-    [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime] | Out-Null
     [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime] | Out-Null
     [Windows.Graphics.Imaging.BitmapPixelFormat, Windows.Graphics.Imaging, ContentType = WindowsRuntime] | Out-Null
     [Windows.Graphics.Imaging.BitmapAlphaMode, Windows.Graphics.Imaging, ContentType = WindowsRuntime] | Out-Null
     [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Graphics.Imaging, ContentType = WindowsRuntime] | Out-Null
     [Windows.Media.Ocr.OcrEngine, Windows.Media.Ocr, ContentType = WindowsRuntime] | Out-Null
 
-    $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('${resolvedPath}')) ([Windows.Storage.StorageFile])
-    $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    $fs = [System.IO.File]::OpenRead('${resolvedPath}')
+    $stream = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($fs)
     $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
     $bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
 
@@ -355,7 +396,6 @@ try {
     }
 
     $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-    $stream.Dispose()
 
     $lineObjs = @()
     foreach ($line in $result.Lines) {
@@ -374,10 +414,10 @@ try {
             }
             $lineObjs += [PSCustomObject]@{
                 text = $line.Text
-                x = [Math]::Round($minX)
-                y = [Math]::Round($minY)
-                width = [Math]::Round($maxX - $minX)
-                height = [Math]::Round($maxY - $minY)
+                x = [Math]::Round([double]$minX)
+                y = [Math]::Round([double]$minY)
+                width = [Math]::Round([double]($maxX - $minX))
+                height = [Math]::Round([double]($maxY - $minY))
             }
         }
     }
@@ -385,7 +425,9 @@ try {
         text = $result.Text
         lines = $lineObjs
     } | ConvertTo-Json -Compress -Depth 4
-} catch {
+} finally {
+    if ($stream) { $stream.Dispose() }
+    if ($fs) { $fs.Dispose() }
 }
 `;
             const tempPs = path.join(deps.audioDir, `ocr_${Date.now()}.ps1`);
@@ -453,7 +495,7 @@ try {
         if (anchorWindow?.title) await focusWindowAndSettle(anchorWindow.title);
         await performMouseClick(clickX, clickY);
         if (isShortLabel) {
-            saveUIElement(elementKey, clickX, clickY, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined);
+            saveUIElement(elementKey, clickX, clickY, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined, anchorWindow?.w ?? undefined, anchorWindow?.h ?? undefined);
         }
         lastUIClickAttempt = { name: elementKey, x: clickX, y: clickY, timestamp: Date.now() };
         return `Clicked visible text "${bestLine.text}" at (${clickX}, ${clickY}) via screen OCR, Sir.`;
@@ -489,13 +531,15 @@ try {
         if (!isCorrecting && isShortLabel) {
             const known = findKnownElement(elementKey, windowTitle, windows);
             if (known) {
-                const { x, y } = adjustForWindowMovement(known, windows);
-                const focusTitle = windowTitle || known.windowTitle;
-                if (focusTitle) await focusWindowAndSettle(focusTitle);
-                await performMouseClick(x, y);
-                lastUIClickAttempt = { name: elementKey, x, y, timestamp: Date.now() };
-                const movedNote = (x !== known.x || y !== known.y) ? ' — re-anchored, its window moved since I last clicked it' : '';
-                return `Clicked "${description}" at (${x}, ${y}), Sir — remembered position${windowTitle ? ` in "${windowTitle}"` : ''}${movedNote}.`;
+                const { x, y, resized } = adjustForWindowMovement(known, windows);
+                if (!resized) {
+                    const focusTitle = windowTitle || known.windowTitle;
+                    if (focusTitle) await focusWindowAndSettle(focusTitle);
+                    await performMouseClick(x, y);
+                    lastUIClickAttempt = { name: elementKey, x, y, timestamp: Date.now() };
+                    const movedNote = (x !== known.x || y !== known.y) ? ' — re-anchored, its window moved since I last clicked it' : '';
+                    return `Clicked "${description}" at (${x}, ${y}), Sir — remembered position${windowTitle ? ` in "${windowTitle}"` : ''}${movedNote}.`;
+                }
             }
         }
 
@@ -533,7 +577,7 @@ try {
         if (anchorWindow?.title) await focusWindowAndSettle(anchorWindow.title);
         await performMouseClick(best.x, best.y);
         if (isShortLabel) {
-            saveUIElement(elementKey, best.x, best.y, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined);
+            saveUIElement(elementKey, best.x, best.y, undefined, anchorWindow?.title, anchorWindow?.x ?? undefined, anchorWindow?.y ?? undefined, anchorWindow?.w ?? undefined, anchorWindow?.h ?? undefined);
         }
         lastUIClickAttempt = { name: elementKey, x: best.x, y: best.y, timestamp: Date.now() };
         return `Clicked "${best.name}" at (${best.x}, ${best.y})${windowTitle ? ` in "${windowTitle}"` : ''}, Sir — matched "${description}".`;
